@@ -4,17 +4,21 @@
 //   agent_task  ─── unified Observe → Think (LLM) → Decide → Act loop
 //   app_main    ─── hardware init, BLE bridge, sound/haptic loop
 
+#include "sdkconfig.h"
+
 #include <stdio.h>
 #include <string.h>
 #include <stdbool.h>
 #include <ctype.h>
 #include <time.h>
+#include <sys/stat.h>
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
 #include "esp_err.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "esp_spiffs.h"
 #include "nvs_flash.h"
 #include "driver/gpio.h"
@@ -22,15 +26,79 @@
 #include "llm.h"
 #include "ble_bridge.h"
 #include "agent_tools.h"
+#include "lcd_ui.h"
 
 static const char *TAG = "SABLINA_AGENT";
 
-// ── LLM / storage paths ───────────────────────────────────────────────────
-#define CHECKPOINT_PATH   "/data/stories260K.bin"
-#define TOKENIZER_PATH    "/data/tok512.bin"
+#ifndef CONFIG_SABLINA_LLM_PROFILE_SUPER_SMALL
+#define CONFIG_SABLINA_LLM_PROFILE_SUPER_SMALL 1
+#endif
+
+#ifndef CONFIG_SABLINA_LLM_SUPER_SMALL_CHECKPOINT
+#define CONFIG_SABLINA_LLM_SUPER_SMALL_CHECKPOINT "/data/stories260K.bin"
+#endif
+
+#ifndef CONFIG_SABLINA_LLM_SUPER_SMALL_TOKENIZER
+#define CONFIG_SABLINA_LLM_SUPER_SMALL_TOKENIZER "/data/tok512.bin"
+#endif
+
+#ifndef CONFIG_SABLINA_LLM_SUPER_SMALL_THINK_STEPS
+#define CONFIG_SABLINA_LLM_SUPER_SMALL_THINK_STEPS 32
+#endif
+
+#ifndef CONFIG_SABLINA_LLM_SUPER_SMALL_MAX_CHECKPOINT_KB
+#define CONFIG_SABLINA_LLM_SUPER_SMALL_MAX_CHECKPOINT_KB 1152
+#endif
+
+#ifndef CONFIG_SABLINA_LLM_SUPER_SMALL_MIN_FREE_HEAP_KB
+#define CONFIG_SABLINA_LLM_SUPER_SMALL_MIN_FREE_HEAP_KB 1024
+#endif
+
+#ifndef CONFIG_SABLINA_LLM_SMALL_CHECKPOINT
+#define CONFIG_SABLINA_LLM_SMALL_CHECKPOINT "/data/stories1M.bin"
+#endif
+
+#ifndef CONFIG_SABLINA_LLM_SMALL_TOKENIZER
+#define CONFIG_SABLINA_LLM_SMALL_TOKENIZER "/data/tok512.bin"
+#endif
+
+#ifndef CONFIG_SABLINA_LLM_SMALL_THINK_STEPS
+#define CONFIG_SABLINA_LLM_SMALL_THINK_STEPS 48
+#endif
+
+#ifndef CONFIG_SABLINA_LLM_SMALL_MAX_CHECKPOINT_KB
+#define CONFIG_SABLINA_LLM_SMALL_MAX_CHECKPOINT_KB 4096
+#endif
+
+#ifndef CONFIG_SABLINA_LLM_SMALL_MIN_FREE_HEAP_KB
+#define CONFIG_SABLINA_LLM_SMALL_MIN_FREE_HEAP_KB 3072
+#endif
+
+#ifndef CONFIG_SABLINA_LLM_CUSTOM_NAME
+#define CONFIG_SABLINA_LLM_CUSTOM_NAME "custom"
+#endif
+
+#ifndef CONFIG_SABLINA_LLM_CUSTOM_CHECKPOINT
+#define CONFIG_SABLINA_LLM_CUSTOM_CHECKPOINT "/data/custom.bin"
+#endif
+
+#ifndef CONFIG_SABLINA_LLM_CUSTOM_TOKENIZER
+#define CONFIG_SABLINA_LLM_CUSTOM_TOKENIZER "/data/tok512.bin"
+#endif
+
+#ifndef CONFIG_SABLINA_LLM_CUSTOM_THINK_STEPS
+#define CONFIG_SABLINA_LLM_CUSTOM_THINK_STEPS 32
+#endif
+
+#ifndef CONFIG_SABLINA_LLM_CUSTOM_MAX_CHECKPOINT_KB
+#define CONFIG_SABLINA_LLM_CUSTOM_MAX_CHECKPOINT_KB 1024
+#endif
+
+#ifndef CONFIG_SABLINA_LLM_CUSTOM_MIN_FREE_HEAP_KB
+#define CONFIG_SABLINA_LLM_CUSTOM_MIN_FREE_HEAP_KB 1024
+#endif
 
 // ── Agent timing ─────────────────────────────────────────────────────────
-#define THINK_STEPS           32     // LLM tokens per thought (~1-2 s on S3)
 #define AGENT_CYCLE_MS        12000  // time between full ReAct cycles
 #define AGENT_URGENT_CYCLE_MS  4000  // faster loop when needs are critical
 #define NEED_DECAY_EVERY_MS   15000  // how often needs decay by 1-2 pts
@@ -78,6 +146,15 @@ static uint32_t g_vibe_toggle_ms = 0;
 static char   g_gen_buf[256];
 static size_t g_gen_len = 0;
 
+typedef struct {
+    const char *name;
+    const char *checkpoint_path;
+    const char *tokenizer_path;
+    int think_steps;
+    size_t max_checkpoint_bytes;
+    size_t recommended_free_heap_bytes;
+} llm_profile_t;
+
 // ─────────────────────────────────────────────────────────────────────────
 //  Utilities
 // ─────────────────────────────────────────────────────────────────────────
@@ -92,6 +169,94 @@ static int clamp(int v, int lo, int hi)
     if (v < lo) return lo;
     if (v > hi) return hi;
     return v;
+}
+
+static const llm_profile_t *get_llm_profile(void)
+{
+#if CONFIG_SABLINA_LLM_PROFILE_SMALL
+    static const llm_profile_t profile = {
+        .name = "small",
+        .checkpoint_path = CONFIG_SABLINA_LLM_SMALL_CHECKPOINT,
+        .tokenizer_path = CONFIG_SABLINA_LLM_SMALL_TOKENIZER,
+        .think_steps = CONFIG_SABLINA_LLM_SMALL_THINK_STEPS,
+        .max_checkpoint_bytes = (size_t)CONFIG_SABLINA_LLM_SMALL_MAX_CHECKPOINT_KB * 1024u,
+        .recommended_free_heap_bytes = (size_t)CONFIG_SABLINA_LLM_SMALL_MIN_FREE_HEAP_KB * 1024u,
+    };
+#elif CONFIG_SABLINA_LLM_PROFILE_CUSTOM
+    static const llm_profile_t profile = {
+        .name = CONFIG_SABLINA_LLM_CUSTOM_NAME,
+        .checkpoint_path = CONFIG_SABLINA_LLM_CUSTOM_CHECKPOINT,
+        .tokenizer_path = CONFIG_SABLINA_LLM_CUSTOM_TOKENIZER,
+        .think_steps = CONFIG_SABLINA_LLM_CUSTOM_THINK_STEPS,
+        .max_checkpoint_bytes = (size_t)CONFIG_SABLINA_LLM_CUSTOM_MAX_CHECKPOINT_KB * 1024u,
+        .recommended_free_heap_bytes = (size_t)CONFIG_SABLINA_LLM_CUSTOM_MIN_FREE_HEAP_KB * 1024u,
+    };
+#else
+    static const llm_profile_t profile = {
+        .name = "super_small",
+        .checkpoint_path = CONFIG_SABLINA_LLM_SUPER_SMALL_CHECKPOINT,
+        .tokenizer_path = CONFIG_SABLINA_LLM_SUPER_SMALL_TOKENIZER,
+        .think_steps = CONFIG_SABLINA_LLM_SUPER_SMALL_THINK_STEPS,
+        .max_checkpoint_bytes = (size_t)CONFIG_SABLINA_LLM_SUPER_SMALL_MAX_CHECKPOINT_KB * 1024u,
+        .recommended_free_heap_bytes = (size_t)CONFIG_SABLINA_LLM_SUPER_SMALL_MIN_FREE_HEAP_KB * 1024u,
+    };
+#endif
+    return &profile;
+}
+
+static bool get_file_size_bytes(const char *path, size_t *size_out)
+{
+    struct stat st;
+    if (stat(path, &st) != 0) {
+        ESP_LOGE(TAG, "Missing asset: %s", path ? path : "(null)");
+        return false;
+    }
+    *size_out = (size_t)st.st_size;
+    return true;
+}
+
+static bool validate_llm_profile(const llm_profile_t *profile)
+{
+    size_t checkpoint_size = 0;
+    size_t tokenizer_size = 0;
+
+    if (!profile) {
+        ESP_LOGE(TAG, "LLM profile is null");
+        return false;
+    }
+
+    if (!get_file_size_bytes(profile->checkpoint_path, &checkpoint_size) ||
+        !get_file_size_bytes(profile->tokenizer_path, &tokenizer_size)) {
+        return false;
+    }
+
+    ESP_LOGI(TAG,
+             "LLM profile=%s checkpoint=%s (%u KB) tokenizer=%s (%u KB) think_steps=%d free_heap=%lu KB",
+             profile->name,
+             profile->checkpoint_path,
+             (unsigned)(checkpoint_size / 1024u),
+             profile->tokenizer_path,
+             (unsigned)(tokenizer_size / 1024u),
+             profile->think_steps,
+             (unsigned long)(esp_get_free_heap_size() / 1024u));
+
+    if (checkpoint_size > profile->max_checkpoint_bytes) {
+        ESP_LOGE(TAG,
+                 "Checkpoint exceeds profile budget: %u KB > %u KB",
+                 (unsigned)(checkpoint_size / 1024u),
+                 (unsigned)(profile->max_checkpoint_bytes / 1024u));
+        return false;
+    }
+
+    if (esp_get_free_heap_size() < profile->recommended_free_heap_bytes) {
+        ESP_LOGW(TAG,
+                 "Free heap is below the recommended budget for profile %s: %lu KB < %u KB",
+                 profile->name,
+                 (unsigned long)(esp_get_free_heap_size() / 1024u),
+                 (unsigned)(profile->recommended_free_heap_bytes / 1024u));
+    }
+
+    return true;
 }
 
 // ── Board hooks (weak – override in board-specific translation unit) ───────
@@ -502,18 +667,30 @@ static void apply_result(const tool_result_t *r)
 static void agent_task(void *arg)
 {
     (void)arg;
+    const llm_profile_t *llm_profile = get_llm_profile();
 
     Transformer transformer;
     Tokenizer   tokenizer;
     Sampler     sampler;
 
-    ESP_LOGI(TAG, "Loading transformer from %s ...", CHECKPOINT_PATH);
-    build_transformer(&transformer, CHECKPOINT_PATH);
-    build_tokenizer(&tokenizer, TOKENIZER_PATH, transformer.config.vocab_size);
+    if (!validate_llm_profile(llm_profile)) {
+        ESP_LOGE(TAG, "LLM profile validation failed, stopping agent task");
+        vTaskDelete(NULL);
+        return;
+    }
+
+    ESP_LOGI(TAG, "Loading %s transformer from %s ...",
+             llm_profile->name, llm_profile->checkpoint_path);
+    build_transformer(&transformer, (char *)llm_profile->checkpoint_path);
+    build_tokenizer(&tokenizer,
+                    (char *)llm_profile->tokenizer_path,
+                    transformer.config.vocab_size);
     build_sampler(&sampler, transformer.config.vocab_size,
                   1.0f, 0.9f, (unsigned long long)time(NULL));
-    ESP_LOGI(TAG, "LLM ready (vocab=%d seq=%d)",
-             transformer.config.vocab_size, transformer.config.seq_len);
+    ESP_LOGI(TAG, "LLM ready profile=%s (vocab=%d seq=%d)",
+             llm_profile->name,
+             transformer.config.vocab_size,
+             transformer.config.seq_len);
 
     while (1) {
         // 1. OBSERVE
@@ -534,7 +711,7 @@ static void agent_task(void *arg)
         g_gen_buf[0] = '\0';
 
         generate_with_callbacks(&transformer, &tokenizer, &sampler,
-                                prompt, THINK_STEPS, complete_cb, token_cb);
+                                prompt, llm_profile->think_steps, complete_cb, token_cb);
 
         // Trim trailing whitespace
         int tl = (int)g_gen_len;
@@ -559,6 +736,8 @@ static void agent_task(void *arg)
                  g_current_thought[0] ? g_current_thought : "...",
                  result.description);
         popup_show(display);
+        lcd_ui_update(g_hunger, g_rest, g_clean, g_coins,
+                      tool_name(tool), g_current_thought, result.description);
 
         // Broadcast compact state to BLE peers
         char ble_brief[48];
@@ -587,6 +766,7 @@ void app_main(void)
     ESP_ERROR_CHECK(nvs_flash_init());
 
     init_storage();
+    lcd_ui_init();
     ble_bridge_init();
 
     if (VIBRO_GPIO >= 0) {
@@ -624,19 +804,6 @@ void app_main(void)
 
         process_sound_haptic();
         vTaskDelay(pdMS_TO_TICKS(50));
-    }
-}
-    if (ret != ESP_OK)
-    {
-        ESP_LOGE(TAG, "SPIFFS init failed: %s", esp_err_to_name(ret));
-        return;
-    }
-
-    size_t total = 0, used = 0;
-    ret = esp_spiffs_info(NULL, &total, &used);
-    if (ret == ESP_OK)
-    {
-        ESP_LOGI(TAG, "SPIFFS total=%u used=%u", (unsigned)total, (unsigned)used);
     }
 }
 

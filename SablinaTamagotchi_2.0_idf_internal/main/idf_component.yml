@@ -1,0 +1,5 @@
+dependencies:
+  espressif/arduino-esp32: "^3.3.2"
+  espressif/esp-dsp: "*"
+  idf:
+    version: ">=4.4.0"

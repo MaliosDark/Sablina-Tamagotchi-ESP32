@@ -18,6 +18,7 @@
 #include "esp_system.h"
 #include "esp_dsp.h"
 #include "esp_attr.h"
+#include "esp_heap_caps.h"
 
 #define MAP_FAILED NULL
 #define munmap(ptr, length) custom_munmap(ptr)
@@ -94,16 +95,25 @@ void malloc_run_state(RunState *s, Config *p)
 {
     // we calloc instead of malloc to keep valgrind happy
     int kv_dim = (p->dim * p->n_kv_heads) / p->n_heads;
-    s->x = calloc(p->dim, sizeof(v4sf));
-    s->xb = calloc(p->dim, sizeof(v4sf));
-    s->xb2 = calloc(p->dim, sizeof(v4sf));
-    s->hb = calloc(p->hidden_dim, sizeof(v4sf));
-    s->hb2 = calloc(p->hidden_dim, sizeof(v4sf));
-    s->q = calloc(p->dim, sizeof(v4sf));
-    s->key_cache = calloc(p->n_layers * p->seq_len * kv_dim, sizeof(v4sf));
-    s->value_cache = calloc(p->n_layers * p->seq_len * kv_dim, sizeof(v4sf));
-    s->att = calloc(p->n_heads * p->seq_len, sizeof(v4sf));
-    s->logits = calloc(p->vocab_size, sizeof(v4sf));
+    ESP_LOGI(TAG, "run_state alloc: dim=%d hidden=%d n_layers=%d seq=%d kv_dim=%d vocab=%d",
+             p->dim, p->hidden_dim, p->n_layers, p->seq_len, kv_dim, p->vocab_size);
+    ESP_LOGI(TAG, "SPIRAM free before alloc: %u", (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+    s->x = heap_caps_calloc(p->dim, sizeof(v4sf), MALLOC_CAP_SPIRAM);
+    ESP_LOGI(TAG, "x=%p", s->x);
+    s->xb = heap_caps_calloc(p->dim, sizeof(v4sf), MALLOC_CAP_SPIRAM);
+    ESP_LOGI(TAG, "xb=%p", s->xb);
+    s->xb2 = heap_caps_calloc(p->dim, sizeof(v4sf), MALLOC_CAP_SPIRAM);
+    s->hb = heap_caps_calloc(p->hidden_dim, sizeof(v4sf), MALLOC_CAP_SPIRAM);
+    s->hb2 = heap_caps_calloc(p->hidden_dim, sizeof(v4sf), MALLOC_CAP_SPIRAM);
+    s->q = heap_caps_calloc(p->dim, sizeof(v4sf), MALLOC_CAP_SPIRAM);
+    ESP_LOGI(TAG, "key_cache size=%u", (unsigned)(p->n_layers * p->seq_len * kv_dim * sizeof(v4sf)));
+    s->key_cache = heap_caps_calloc(p->n_layers * p->seq_len * kv_dim, sizeof(v4sf), MALLOC_CAP_SPIRAM);
+    ESP_LOGI(TAG, "key_cache=%p", s->key_cache);
+    s->value_cache = heap_caps_calloc(p->n_layers * p->seq_len * kv_dim, sizeof(v4sf), MALLOC_CAP_SPIRAM);
+    ESP_LOGI(TAG, "value_cache=%p", s->value_cache);
+    s->att = heap_caps_calloc(p->n_heads * p->seq_len, sizeof(v4sf), MALLOC_CAP_SPIRAM);
+    s->logits = heap_caps_calloc(p->vocab_size, sizeof(v4sf), MALLOC_CAP_SPIRAM);
+    ESP_LOGI(TAG, "SPIRAM free after alloc: %u", (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
     // ensure all mallocs went fine
     if (!s->x || !s->xb || !s->xb2 || !s->hb || !s->hb2 || !s->q || !s->key_cache || !s->value_cache || !s->att || !s->logits)
     {
@@ -167,22 +177,40 @@ void read_checkpoint(char *checkpoint, Config *config, TransformerWeights *weigh
         ESP_LOGE(TAG, "Couldn't open file %s", checkpoint);
         exit(EXIT_FAILURE);
     }
-    // read in the config header
-    if (fread(config, sizeof(Config), 1, file) != 1)
-    {
-        exit(EXIT_FAILURE);
+    // read in the config header — detect v2 format (magic 0x616B3432 = "ak42")
+    int weights_offset = (int)sizeof(Config); // v1: weights immediately after Config
+    uint32_t magic_num;
+    if (fread(&magic_num, sizeof(uint32_t), 1, file) != 1) { exit(EXIT_FAILURE); }
+    if (magic_num == 0x616B3432u) {
+        // v2 format: 4-byte magic + 4-byte version + 28-byte Config + padding → 256-byte header
+        int version;
+        if (fread(&version, sizeof(int), 1, file) != 1) { exit(EXIT_FAILURE); }
+        if (fread(config, sizeof(Config), 1, file) != 1) { exit(EXIT_FAILURE); }
+        weights_offset = 256; // weights start at byte 256
+        ESP_LOGI(TAG, "Model format: v2 (version=%d)", version);
+    } else {
+        // v1 format: magic_num is actually the first field (dim) of Config
+        fseek(file, 0, SEEK_SET);
+        if (fread(config, sizeof(Config), 1, file) != 1) { exit(EXIT_FAILURE); }
+        ESP_LOGI(TAG, "Model format: v1");
     }
     // negative vocab size is hacky way of signaling unshared weights. bit yikes.
     int shared_weights = config->vocab_size > 0 ? 1 : 0;
     config->vocab_size = abs(config->vocab_size);
-    ESP_LOGI(TAG, "Vocab size if %d", config->vocab_size);
+    ESP_LOGI(TAG, "Config: dim=%d hidden=%d layers=%d heads=%d kv_heads=%d vocab=%d seq=%d",
+             config->dim, config->hidden_dim, config->n_layers, config->n_heads,
+             config->n_kv_heads, config->vocab_size, config->seq_len);
     // figure out the file size
     fseek(file, 0, SEEK_END); // move file pointer to end of file
     *file_size = ftell(file); // get the file size, in bytes
     fseek(file, 0, SEEK_SET); // move back to beginning for reading
     ESP_LOGI(TAG, "File size: %zu bytes", *file_size);
     ESP_LOGI(TAG, "Free ram available: %lu", esp_get_free_heap_size());
-    *data = malloc(*file_size);
+    *data = heap_caps_malloc(*file_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (*data == NULL) {
+        ESP_LOGW(TAG, "PSRAM alloc failed, trying internal RAM");
+        *data = malloc(*file_size);
+    }
     if (*data == NULL)
     {
         ESP_LOGE(TAG, "Malloc operation failed");
@@ -200,7 +228,7 @@ void read_checkpoint(char *checkpoint, Config *config, TransformerWeights *weigh
 
     ESP_LOGI(TAG, "Successfully read LLM into memory");
     ESP_LOGI(TAG, "Free ram available: %lu", esp_get_free_heap_size());
-    v4sf *weights_ptr = *data + sizeof(Config) / sizeof(v4sf);
+    v4sf *weights_ptr = (v4sf *)((char *)*data + weights_offset);
     memory_map_weights(weights, config, weights_ptr, shared_weights);
     ESP_LOGI(TAG, "Successfully read checkpoint");
 }

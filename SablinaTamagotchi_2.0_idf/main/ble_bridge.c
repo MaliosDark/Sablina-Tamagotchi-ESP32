@@ -1,5 +1,9 @@
 #include "ble_bridge.h"
 
+#include "sdkconfig.h"
+
+#ifdef CONFIG_BT_ENABLED
+
 #include <ctype.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -320,3 +324,17 @@ const char *ble_bridge_peer_name(void)
 {
     return ble_bridge_peer_visible() ? g_peer.name : "";
 }
+
+#else  /* CONFIG_BT_ENABLED not set — provide no-op stubs */
+
+void ble_bridge_init(void) {}
+void ble_bridge_notify_text(const char *text) { (void)text; }
+bool ble_bridge_poll_text(char *from_name, size_t from_name_len, char *text, size_t text_len)
+{
+    (void)from_name; (void)from_name_len; (void)text; (void)text_len;
+    return false;
+}
+bool ble_bridge_peer_visible(void) { return false; }
+const char *ble_bridge_peer_name(void) { return ""; }
+
+#endif /* CONFIG_BT_ENABLED */
