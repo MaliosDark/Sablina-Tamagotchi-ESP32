@@ -19,3 +19,7 @@ ESP32-S3-LCD-1.47-Demo/
 training/
 esp32_models/
 data/canvas.db
+
+# The original on-device model (v1) is published on purpose
+!SablinaTamagotchi_2.0_idf/data/stories260K.bin
+!SablinaTamagotchi_2.0_idf/data/tok512.bin
