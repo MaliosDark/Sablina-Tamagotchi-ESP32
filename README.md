@@ -275,7 +275,7 @@ hashcat -m 22000 capture.hc22000 wordlist.txt -r rules/best64.rule
 
 ## 🤖 ReAct Hybrid Agent
 
-The ESP-IDF branch (`SablinaTamagotchi_2.0_idf/`) runs a full **Observe → Think → Decide → Act** agent loop entirely on the ESP32-S3, with no cloud dependency. The on-device **Sablina 3M** LLM (her own model, trained on her own corpus — see [Model](#model-sablina-3m)) generates short personality-flavored thoughts; the actual tool choice is made by a deterministic priority selector, which keeps decisions reliable within the small model's limited reasoning capacity.
+The ESP-IDF branch (`SablinaTamagotchi_2.0_idf/`) runs a full **Observe → Think → Decide → Act** agent loop entirely on the ESP32-S3, with no cloud dependency. The on-device **Sablina 3M** LLM (her own model, trained on her own corpus, see [Model](#model-sablina-3m)) generates short personality-flavored thoughts; the actual tool choice is made by a deterministic priority selector, which keeps decisions reliable within the small model's limited reasoning capacity.
 
 ### Agent Loop
 
@@ -1321,11 +1321,11 @@ This project is a fork of the original Mikuru Tamagotchi by **[MikuruM](https://
 
 Sablina's brain is **her own model**, not a borrowed one. Trained from scratch on her own corpus.
 
-- **Weights on Hugging Face**: [MaliosDark/sablina-3M](https://huggingface.co/MaliosDark/sablina-3M) — `sablina3M.bin` + tokenizer
+- **Weights on Hugging Face**: [MaliosDark/sablina-3M](https://huggingface.co/MaliosDark/sablina-3M): `sablina3M.bin` + tokenizer
 - **Architecture**: dim 256, 3 layers, 8 heads, seq 256, vocab 2048 → **3,081,984 params**; exported int8 ("ak42" v2), ~3.1 MB on flash
 - **Tokenizer**: her own BPE (SentencePiece), 2048 tokens, trained on the same corpus
-- **Training corpus**: `sablina_corpus.txt` (~2.8 MB, 55,863 lines) — her tamagotchi moods/phrases/greetings + terminal/CLI Q&A + Kali / WiFi-audit tool text + syslog samples
-- **Inference engine**: a C runtime port of [llama2.c](https://github.com/karpathy/llama2.c) (via [DaveBben/esp32-llm](https://github.com/DaveBben/esp32-llm)) — this is the *code that runs the model*; the model itself is 100% Sablina's
+- **Training corpus**: `sablina_corpus.txt`, her tamagotchi moods/phrases/greetings plus terminal/CLI Q&A and WiFi-audit tool knowledge (offensive and defensive)
+- **Inference engine**: a C runtime port of [llama2.c](https://github.com/karpathy/llama2.c) (via [DaveBben/esp32-llm](https://github.com/DaveBben/esp32-llm)). This is the *code that runs the model*; the model itself is 100% Sablina's
 
 ### Inspiration
 
