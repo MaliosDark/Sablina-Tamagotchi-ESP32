@@ -17,7 +17,7 @@ Expected on-device result:
 - Arduino component (IDF managed): espressif/arduino-esp32 3.3.8
 - Target chip: ESP32-S3 rev v0.2
 - Memory: 16MB flash, 8MB PSRAM
-- Local model assets: sablina3M.bin + tok512.bin
+- Local model assets: sablina3M.bin + tok2048.bin
 - Verified SPIFFS mount path for local LLM assets: /spiffs/...
 - Verified flash port in this setup: /dev/ttyACM0
 
@@ -70,10 +70,10 @@ Asset path candidates (important):
 - /spiffs/sablina3M.bin
 - /data/sablina3M.bin
 - /sablina3M.bin
-- /spiffs/data/tok512.bin
-- /spiffs/tok512.bin
-- /data/tok512.bin
-- /tok512.bin
+- /spiffs/data/tok2048.bin
+- /spiffs/tok2048.bin
+- /data/tok2048.bin
+- /tok2048.bin
 
 Reason:
 - In Arduino mode, SPIFFS commonly mounts at /spiffs.
@@ -107,7 +107,7 @@ idf.py -p /dev/ttyACM0 flash
 
 Serial logs should contain lines equivalent to:
 
-- INT_LLM_BRIDGE: loading checkpoint=/spiffs/sablina3M.bin tokenizer=/spiffs/tok512.bin
+- INT_LLM_BRIDGE: loading checkpoint=/spiffs/sablina3M.bin tokenizer=/spiffs/tok2048.bin
 - INT_LLM_BRIDGE: internal llm ready vocab=512 seq=256
 - achieved tok/s: <number>
 - INT_LLM_BRIDGE: generate done <number> tok/s

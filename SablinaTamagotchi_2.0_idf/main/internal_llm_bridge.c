@@ -35,10 +35,10 @@ static const char *k_checkpoint_candidates[] = {
 };
 
 static const char *k_tokenizer_candidates[] = {
-    "/spiffs/data/tok512.bin",
-    "/spiffs/tok512.bin",
-    "/data/tok512.bin",
-    "/tok512.bin",
+    "/spiffs/data/tok2048.bin",
+    "/spiffs/tok2048.bin",
+    "/data/tok2048.bin",
+    "/tok2048.bin",
 };
 
 static bool file_exists(const char *path)

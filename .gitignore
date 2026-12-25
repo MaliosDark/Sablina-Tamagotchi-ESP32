@@ -22,7 +22,7 @@ data/canvas.db
 
 # The original on-device model (v1) is published on purpose
 !SablinaTamagotchi_2.0_idf/data/sablina3M.bin
-!SablinaTamagotchi_2.0_idf/data/tok512.bin
+!SablinaTamagotchi_2.0_idf/data/tok2048.bin
 
 # local safety backups (not for the repo)
 *.antes_*

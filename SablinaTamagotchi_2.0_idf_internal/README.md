@@ -10,7 +10,7 @@ ESP-IDF firmware variant that runs Sablina's own 3M model (`sablina3M.bin` + tok
 ## Included assets
 
 - `data/sablina3M.bin`
-- `data/tok512.bin`
+- `data/tok2048.bin`
 
 ## Build
 

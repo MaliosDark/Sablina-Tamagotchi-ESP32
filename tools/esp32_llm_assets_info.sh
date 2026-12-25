@@ -5,7 +5,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MODEL_DIR="$ROOT_DIR/third_party/esp32-llm/data"
 
 stories="$MODEL_DIR/sablina3M.bin"
-tok="$MODEL_DIR/tok512.bin"
+tok="$MODEL_DIR/tok2048.bin"
 
 if [[ ! -f "$stories" || ! -f "$tok" ]]; then
   echo "Missing esp32-llm assets in: $MODEL_DIR"
