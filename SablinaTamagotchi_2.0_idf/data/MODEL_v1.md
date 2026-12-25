@@ -1,8 +1,11 @@
-# Sablina's on-device model, version 1 (the original one)
+# Sablina's on-device model, version 1 (superseded)
 
-This is the language model that ships on the original Sablina devices: the exact files read back from a
-working Sablina (ESP32-S3) on 24 Dec 2026 and published here so anyone can flash a complete device.
-The next version will be a model trained by us for Sablina; this one stays as the reference.
+> **Superseded by Sablina 3M.** The device and the repo now ship **Sablina 3M**, her own larger model
+> ([MaliosDark/sablina-3M](https://huggingface.co/MaliosDark/sablina-3M)). This file is kept only as the
+> historical record of the first model. See the main README's *Model: Sablina 3M* section for the current one.
+
+This was the first language model Sablina ran: the exact files read back from a
+working Sablina (ESP32-S3) on 24 Dec 2026.
 
 | file | what it is | bytes | sha256 |
 |---|---|---|---|

@@ -1,6 +1,6 @@
 # SablinaTamagotchi 2.0 IDF Variant
 
-ESP-IDF firmware variant that uses the real DaveBben local model inference path (`sablina3M.bin` + `tok512.bin`) and wires output events to:
+ESP-IDF firmware variant that runs Sablina's own 3M model (`sablina3M.bin` + tokenizer) through an on-device C inference engine (a llama2.c runtime port) and wires output events to:
 
 - Floating popup event hook
 - Beep event hook
