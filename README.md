@@ -1319,7 +1319,7 @@ This project is a fork of the original Mikuru Tamagotchi by **[MikuruM](https://
 
 ### Model: Sablina 3M
 
-Sablina's brain is **her own model**, not a borrowed one. Trained from scratch on this machine (RTX 3090 Ti) on her own corpus.
+Sablina's brain is **her own model**, not a borrowed one. Trained from scratch on her own corpus.
 
 - **Weights on Hugging Face**: [MaliosDark/sablina-3M](https://huggingface.co/MaliosDark/sablina-3M) — `sablina3M.bin` + tokenizer
 - **Architecture**: dim 256, 3 layers, 8 heads, seq 256, vocab 2048 → **3,081,984 params**; exported int8 ("ak42" v2), ~3.1 MB on flash
