@@ -1,6 +1,6 @@
 # SablinaTamagotchi 2.0 IDF Variant
 
-ESP-IDF firmware variant that uses the real DaveBben local model inference path (`stories260K.bin` + `tok512.bin`) and wires output events to:
+ESP-IDF firmware variant that uses the real DaveBben local model inference path (`sablina3M.bin` + `tok512.bin`) and wires output events to:
 
 - Floating popup event hook
 - Beep event hook
@@ -9,7 +9,7 @@ ESP-IDF firmware variant that uses the real DaveBben local model inference path 
 
 ## Included assets
 
-- `data/stories260K.bin`
+- `data/sablina3M.bin`
 - `data/tok512.bin`
 
 ## Build

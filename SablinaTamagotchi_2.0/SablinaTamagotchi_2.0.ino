@@ -62,7 +62,6 @@
 #include "roomblack.h"
 #include "picture0.h"
 #include "picture1.h"
-#include "colorgif.h"
 #include "f01.h"
 #include "f02.h"
 #include "f03.h"
@@ -782,6 +781,7 @@ void Generalmenu()
   if(readBtnA() == 0)
   {
     delay(300);
+    tft.resetViewport();
     tft.fillScreen(TFT_BLACK);
     while(readBtnA() != 0 && readBtnB() != 0)
     {
@@ -950,6 +950,7 @@ void Food()
   if(readBtnA() == 0)
   {
     delay(300);
+    tft.resetViewport();          // clear the whole screen (incl. the sidebar), not just the game area
     tft.fillScreen(TFT_BLACK);
     food_page = 0;
     pushImageScaled(23, 23, 29, 29, f01);
@@ -958,38 +959,40 @@ void Food()
     pushImageScaled(75, 75, 29, 29, f22);
 
     Hun_s = Hun; //把饥饿值Hun赋值给判断用的Hun_s
-    tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
-    while(!(readBtnA() == 0 && foodx1 == 74 && foody1 == 74))
+    drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+    while(true)
     {
       if (checkBack()) { return; }  // extra-long press = back
-      if(readBtnB() == 0 && foodx1 == 22 && foody1 == 22)
+      int bA = readBtnA();
+      int bB = readBtnB();
+      if(bB == 0 && foodx1 == 22 && foody1 == 22)
       {
-        tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_BLACK);
+        drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_BLACK);
         foodx1 += n_food;
-        tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+        drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
         delay(300);
       }
   
-      else if(readBtnB() == 0 && foodx1 == 74 && foody1 == 22)
+      else if(bB == 0 && foodx1 == 74 && foody1 == 22)
       {
-        tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_BLACK);
+        drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_BLACK);
         foodx1 -= n_food;
         foody1 += n_food;
-        tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+        drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
         delay(300);
       }
   
-      else if(readBtnB() == 0 && foodx1 == 22 && foody1 == 74)
+      else if(bB == 0 && foodx1 == 22 && foody1 == 74)
       {
-        tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_BLACK);
+        drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_BLACK);
         foodx1 += n_food;
-        tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+        drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
         delay(300);
       }
   
-      else if(readBtnB() == 0 && foodx1 == 74 && foody1 == 74)
+      else if(bB == 0 && foodx1 == 74 && foody1 == 74)
       {
-        tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_BLACK);
+        drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_BLACK);
         foodx1 -= n_food;
         foody1 -= n_food;
         if(food_page < 6)
@@ -1052,13 +1055,19 @@ void Food()
           pushImageScaled(23, 75, 29, 29, f03);
           pushImageScaled(75, 75, 29, 29, f22);
         }
-        tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+        drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
         delay(300);
       }
       
       
       //以下为点击确认键（0）时的反应 00
-      else if(readBtnA() == 0 && foodx1 == 22 && foody1 == 22 && food_page == 0)
+      else if(bA == 0 && foodx1 == 74 && foody1 == 74)
+      {
+        foodx1 = 22; foody1 = 22; foodx2 = 30; foody2 = 30;
+        return;
+      }
+      
+      else if(bA == 0 && foodx1 == 22 && foody1 == 22 && food_page == 0)
       {
         if(Hun_s <= 85)
         {
@@ -1105,7 +1114,7 @@ void Food()
           pushImageScaled(75, 23, 29, 29, f02);
           pushImageScaled(23, 75, 29, 29, f03);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +15%", 26, 4, 2);
@@ -1120,7 +1129,7 @@ void Food()
         }
       }
 
-      else if(readBtnA() == 0 && foodx1 == 74 && foody1 == 22 && food_page == 0)
+      else if(bA == 0 && foodx1 == 74 && foody1 == 22 && food_page == 0)
       {
         if(Hun_s <= 95)
         {
@@ -1167,7 +1176,7 @@ void Food()
           pushImageScaled(75, 23, 29, 29, f02);
           pushImageScaled(23, 75, 29, 29, f03);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +5%", 26, 4, 2);
@@ -1182,7 +1191,7 @@ void Food()
         }
       }
 
-      else if(readBtnA() == 0 && foodx1 == 22 && foody1 == 74 && food_page == 0)
+      else if(bA == 0 && foodx1 == 22 && foody1 == 74 && food_page == 0)
       {
         if(Hun_s <= 98)
         {
@@ -1229,7 +1238,7 @@ void Food()
           pushImageScaled(75, 23, 29, 29, f02);
           pushImageScaled(23, 75, 29, 29, f03);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +2%", 26, 4, 2);
@@ -1246,7 +1255,7 @@ void Food()
       //以上为点击确认键（0）时的反应 00
 
       //以下为点击确认键（0）时的反应 01
-      else if(readBtnA() == 0 && foodx1 == 22 && foody1 == 22 && food_page == 1)
+      else if(bA == 0 && foodx1 == 22 && foody1 == 22 && food_page == 1)
       {
         if(Hun_s <= 85)
         {
@@ -1293,7 +1302,7 @@ void Food()
           pushImageScaled(75, 23, 29, 29, f05);
           pushImageScaled(23, 75, 29, 29, f06);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +15%", 26, 4, 2);
@@ -1308,7 +1317,7 @@ void Food()
         }
       }
 
-      else if(readBtnA() == 0 && foodx1 == 74 && foody1 == 22 && food_page == 1)
+      else if(bA == 0 && foodx1 == 74 && foody1 == 22 && food_page == 1)
       {
         if(Hun_s <= 95)
         {
@@ -1355,7 +1364,7 @@ void Food()
           pushImageScaled(75, 23, 29, 29, f05);
           pushImageScaled(23, 75, 29, 29, f06);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +5%", 26, 4, 2);
@@ -1370,7 +1379,7 @@ void Food()
         }
       }
 
-      else if(readBtnA() == 0 && foodx1 == 22 && foody1 == 74 && food_page == 1)
+      else if(bA == 0 && foodx1 == 22 && foody1 == 74 && food_page == 1)
       {
         if(Hun_s <= 98)
         {
@@ -1417,7 +1426,7 @@ void Food()
           pushImageScaled(75, 23, 29, 29, f05);
           pushImageScaled(23, 75, 29, 29, f06);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +2%", 26, 4, 2);
@@ -1434,7 +1443,7 @@ void Food()
       //以上为点击确认键（0）时的反应 01
 
       //以下为点击确认键（0）时的反应 02
-      else if(readBtnA() == 0 && foodx1 == 22 && foody1 == 22 && food_page == 2)
+      else if(bA == 0 && foodx1 == 22 && foody1 == 22 && food_page == 2)
       {
         if(Hun_s <= 85)
         {
@@ -1481,7 +1490,7 @@ void Food()
           pushImageScaled(75, 23, 29, 29, f08);
           pushImageScaled(23, 75, 29, 29, f09);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +15%", 26, 4, 2);
@@ -1496,7 +1505,7 @@ void Food()
         }
       }
 
-      else if(readBtnA() == 0 && foodx1 == 74 && foody1 == 22 && food_page == 2)
+      else if(bA == 0 && foodx1 == 74 && foody1 == 22 && food_page == 2)
       {
         if(Hun_s <= 95)
         {
@@ -1543,7 +1552,7 @@ void Food()
           pushImageScaled(75, 23, 29, 29, f08);
           pushImageScaled(23, 75, 29, 29, f09);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +5%", 26, 4, 2);
@@ -1558,7 +1567,7 @@ void Food()
         }
       }
 
-      else if(readBtnA() == 0 && foodx1 == 22 && foody1 == 74 && food_page == 2)
+      else if(bA == 0 && foodx1 == 22 && foody1 == 74 && food_page == 2)
       {
         if(Hun_s <= 98)
         {
@@ -1605,7 +1614,7 @@ void Food()
           pushImageScaled(75, 23, 29, 29, f08);
           pushImageScaled(23, 75, 29, 29, f09);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +2%", 26, 4, 2);
@@ -1622,7 +1631,7 @@ void Food()
       //以上为点击确认键（0）时的反应 02
 
       //以下为点击确认键（0）时的反应 03
-      else if(readBtnA() == 0 && foodx1 == 22 && foody1 == 22 && food_page == 3)
+      else if(bA == 0 && foodx1 == 22 && foody1 == 22 && food_page == 3)
       {
         if(Hun_s <= 85)
         {
@@ -1669,7 +1678,7 @@ void Food()
           pushImageScaled(75, 23, 29, 29, f11);
           pushImageScaled(23, 75, 29, 29, f12);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +15%", 26, 4, 2);
@@ -1684,7 +1693,7 @@ void Food()
         }
       }
 
-      else if(readBtnA() == 0 && foodx1 == 74 && foody1 == 22 && food_page == 3)
+      else if(bA == 0 && foodx1 == 74 && foody1 == 22 && food_page == 3)
       {
         if(Hun_s <= 95)
         {
@@ -1731,7 +1740,7 @@ void Food()
           pushImageScaled(75, 23, 29, 29, f11);
           pushImageScaled(23, 75, 29, 29, f12);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +5%", 26, 4, 2);
@@ -1746,7 +1755,7 @@ void Food()
         }
       }
 
-      else if(readBtnA() == 0 && foodx1 == 22 && foody1 == 74 && food_page == 3)
+      else if(bA == 0 && foodx1 == 22 && foody1 == 74 && food_page == 3)
       {
         if(Hun_s <= 98)
         {
@@ -1793,7 +1802,7 @@ void Food()
           pushImageScaled(75, 23, 29, 29, f11);
           pushImageScaled(23, 75, 29, 29, f12);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +2%", 26, 4, 2);
@@ -1810,7 +1819,7 @@ void Food()
       //以上为点击确认键（0）时的反应 03
 
       //以下为点击确认键（0）时的反应 04
-      else if(readBtnA() == 0 && foodx1 == 22 && foody1 == 22 && food_page == 4)
+      else if(bA == 0 && foodx1 == 22 && foody1 == 22 && food_page == 4)
       {
         if(Hun_s <= 85)
         {
@@ -1857,7 +1866,7 @@ void Food()
           pushImageScaled(75, 23, 29, 29, f14);
           pushImageScaled(23, 75, 29, 29, f15);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +15%", 26, 4, 2);
@@ -1872,7 +1881,7 @@ void Food()
         }
       }
 
-      else if(readBtnA() == 0 && foodx1 == 74 && foody1 == 22 && food_page == 4)
+      else if(bA == 0 && foodx1 == 74 && foody1 == 22 && food_page == 4)
       {
         if(Hun_s <= 95)
         {
@@ -1919,7 +1928,7 @@ void Food()
           pushImageScaled(75, 23, 29, 29, f14);
           pushImageScaled(23, 75, 29, 29, f15);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +5%", 26, 4, 2);
@@ -1934,7 +1943,7 @@ void Food()
         }
       }
 
-      else if(readBtnA() == 0 && foodx1 == 22 && foody1 == 74 && food_page == 4)
+      else if(bA == 0 && foodx1 == 22 && foody1 == 74 && food_page == 4)
       {
         if(Hun_s <= 98)
         {
@@ -1981,7 +1990,7 @@ void Food()
           pushImageScaled(75, 23, 29, 29, f14);
           pushImageScaled(23, 75, 29, 29, f15);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +2%", 26, 4, 2);
@@ -1998,7 +2007,7 @@ void Food()
       //以上为点击确认键（0）时的反应 04
 
       //以下为点击确认键（0）时的反应 05
-      else if(readBtnA() == 0 && foodx1 == 22 && foody1 == 22 && food_page == 5)
+      else if(bA == 0 && foodx1 == 22 && foody1 == 22 && food_page == 5)
       {
         if(Hun_s <= 85)
         {
@@ -2045,7 +2054,7 @@ void Food()
           pushImageScaled(75, 23, 29, 29, f17);
           pushImageScaled(23, 75, 29, 29, f18);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +15%", 26, 4, 2);
@@ -2060,7 +2069,7 @@ void Food()
         }
       }
 
-      else if(readBtnA() == 0 && foodx1 == 74 && foody1 == 22 && food_page == 5)
+      else if(bA == 0 && foodx1 == 74 && foody1 == 22 && food_page == 5)
       {
         if(Hun_s <= 95)
         {
@@ -2107,7 +2116,7 @@ void Food()
           pushImageScaled(75, 23, 29, 29, f17);
           pushImageScaled(23, 75, 29, 29, f18);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +5%", 26, 4, 2);
@@ -2122,7 +2131,7 @@ void Food()
         }
       }
 
-      else if(readBtnA() == 0 && foodx1 == 22 && foody1 == 74 && food_page == 5)
+      else if(bA == 0 && foodx1 == 22 && foody1 == 74 && food_page == 5)
       {
         if(Hun_s <= 98)
         {
@@ -2169,7 +2178,7 @@ void Food()
           pushImageScaled(75, 23, 29, 29, f17);
           pushImageScaled(23, 75, 29, 29, f18);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +2%", 26, 4, 2);
@@ -2186,7 +2195,7 @@ void Food()
       //以上为点击确认键（0）时的反应 05
 
       //以下为点击确认键（0）时的反应 06
-      else if(readBtnA() == 0 && foodx1 == 22 && foody1 == 22 && food_page == 6)
+      else if(bA == 0 && foodx1 == 22 && foody1 == 22 && food_page == 6)
       {
         if(Hun_s <= 85)
         {
@@ -2233,7 +2242,7 @@ void Food()
           pushImageScaled(75, 23, 29, 29, f20);
           pushImageScaled(23, 75, 29, 29, f21);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +15%", 26, 4, 2);
@@ -2248,7 +2257,7 @@ void Food()
         }
       }
 
-      else if(readBtnA() == 0 && foodx1 == 74 && foody1 == 22 && food_page == 6)
+      else if(bA == 0 && foodx1 == 74 && foody1 == 22 && food_page == 6)
       {
         if(Hun_s <= 95)
         {
@@ -2295,7 +2304,7 @@ void Food()
           pushImageScaled(75, 23, 29, 29, f20);
           pushImageScaled(23, 75, 29, 29, f21);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +5%", 26, 4, 2);
@@ -2310,7 +2319,7 @@ void Food()
         }
       }
 
-      else if(readBtnA() == 0 && foodx1 == 22 && foody1 == 74 && food_page == 6)
+      else if(bA == 0 && foodx1 == 22 && foody1 == 74 && food_page == 6)
       {
         if(Hun_s <= 98)
         {
@@ -2357,7 +2366,7 @@ void Food()
           pushImageScaled(75, 23, 29, 29, f20);
           pushImageScaled(23, 75, 29, 29, f21);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +2%", 26, 4, 2);
@@ -2423,6 +2432,7 @@ void Sleep()
   if(readBtnA() == 0)
   {
     delay(300);
+    tft.resetViewport();
     tft.fillScreen(TFT_BLACK);
     tft.drawString("5 minutes", 10, 15, 2);
     tft.drawString("20 minutes", 10, 40, 2);
@@ -2434,7 +2444,10 @@ void Sleep()
     
     while(!(sleeptime == 150 || sleeptime == 600 || sleeptime == 1800 || sleeptime == 14400))
     {
-      if(readBtnB() == 0 && sleepy1 == 13 && sleep_page == 0)
+      if (checkBack()) { return; }  // extra-long press = back
+      int bA = readBtnA();
+      int bB = readBtnB();
+      if(bB == 0 && sleepy1 == 13 && sleep_page == 0)
       {
         tft.drawRect(sleepx1, sleepy1, sleepx2, sleepy2, TFT_BLACK);
         sleepy1 += 25;
@@ -2442,7 +2455,7 @@ void Sleep()
         delay(300);
       }
   
-      else if(readBtnB() == 0 && sleepy1 == 38 && sleep_page == 0)
+      else if(bB == 0 && sleepy1 == 38 && sleep_page == 0)
       {
         tft.drawRect(sleepx1, sleepy1, sleepx2, sleepy2, TFT_BLACK);
         sleepy1 += 25;
@@ -2450,7 +2463,7 @@ void Sleep()
         delay(300);
       }
   
-      else if(readBtnB() == 0 && sleepy1 == 63 && sleep_page == 0)
+      else if(bB == 0 && sleepy1 == 63 && sleep_page == 0)
       {
         tft.drawRect(sleepx1, sleepy1, sleepx2, sleepy2, TFT_BLACK);
         sleepy1 += 25;
@@ -2458,7 +2471,7 @@ void Sleep()
         delay(300);
       }
   
-      else if(readBtnB() == 0 && sleepy1 == 88 && sleep_page == 0)
+      else if(bB == 0 && sleepy1 == 88 && sleep_page == 0)
       {
         tft.fillScreen(TFT_BLACK);
         tft.drawString("Exit", 10, 15, 2);
@@ -2469,7 +2482,7 @@ void Sleep()
         delay(300);
       }
 
-      else if(readBtnB() == 0 && sleepy1 == 13 && sleep_page == 1)
+      else if(bB == 0 && sleepy1 == 13 && sleep_page == 1)
       {
         tft.fillScreen(TFT_BLACK);
         tft.drawString("5 minutes", 10, 15, 2);
@@ -2482,7 +2495,7 @@ void Sleep()
         delay(300);
       }
 
-      else if(readBtnA() == 0 && sleepy1 == 13 && sleep_page == 0)
+      else if(bA == 0 && sleepy1 == 13 && sleep_page == 0)
       {
         showSleepStill(450);
         for(int i = 0; i < 150; ++i)
@@ -2500,7 +2513,7 @@ void Sleep()
         Fat_mas += 2;
       }
 
-      else if(readBtnA() == 0 && sleepy1 == 38 && sleep_page == 0)
+      else if(bA == 0 && sleepy1 == 38 && sleep_page == 0)
       {
         showSleepStill(450);
         for(int i = 0; i < 600; ++i)
@@ -2518,7 +2531,7 @@ void Sleep()
         Fat_mas += 10;
       }
 
-      else if(readBtnA() == 0 && sleepy1 == 63 && sleep_page == 0)
+      else if(bA == 0 && sleepy1 == 63 && sleep_page == 0)
       {
         showSleepStill(450);
         for(int i = 0; i < 1800; ++i)
@@ -2536,7 +2549,7 @@ void Sleep()
         Fat_mas += 20;
       }
 
-      else if(readBtnA() == 0 && sleepy1 == 88 && sleep_page == 0)
+      else if(bA == 0 && sleepy1 == 88 && sleep_page == 0)
       {
         showSleepStill(450);
         for(int i = 0; i < 14400; ++i)
@@ -2554,7 +2567,7 @@ void Sleep()
         Fat_mas += 50;
       }
 
-      else if(readBtnA() == 0 && sleepy1 == 13 && sleep_page == 1)
+      else if(bA == 0 && sleepy1 == 13 && sleep_page == 1)
       {
         sleeptime = 600;//假装睡觉，实则退出
         delay(300);
@@ -2587,38 +2600,40 @@ void Roomfood()
     pushImageScaled(75, 75, 29, 29, f22);
 
     Hun_s = Hun; //把饥饿值Hun赋值给判断用的Hun_s
-    tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
-    while(!(readBtnA() == 0 && foodx1 == 74 && foody1 == 74))
+    drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+    while(true)
     {
       if (checkBack()) { return; }  // extra-long press = back
-      if(readBtnB() == 0 && foodx1 == 22 && foody1 == 22)
+      int bA = readBtnA();
+      int bB = readBtnB();
+      if(bB == 0 && foodx1 == 22 && foody1 == 22)
       {
-        tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_BLACK);
+        drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_BLACK);
         foodx1 += n_food;
-        tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+        drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
         delay(300);
       }
   
-      else if(readBtnB() == 0 && foodx1 == 74 && foody1 == 22)
+      else if(bB == 0 && foodx1 == 74 && foody1 == 22)
       {
-        tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_BLACK);
+        drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_BLACK);
         foodx1 -= n_food;
         foody1 += n_food;
-        tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+        drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
         delay(300);
       }
   
-      else if(readBtnB() == 0 && foodx1 == 22 && foody1 == 74)
+      else if(bB == 0 && foodx1 == 22 && foody1 == 74)
       {
-        tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_BLACK);
+        drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_BLACK);
         foodx1 += n_food;
-        tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+        drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
         delay(300);
       }
   
-      else if(readBtnB() == 0 && foodx1 == 74 && foody1 == 74)
+      else if(bB == 0 && foodx1 == 74 && foody1 == 74)
       {
-        tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_BLACK);
+        drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_BLACK);
         foodx1 -= n_food;
         foody1 -= n_food;
         if(food_page < 6)
@@ -2681,13 +2696,19 @@ void Roomfood()
           pushImageScaled(23, 75, 29, 29, f03);
           pushImageScaled(75, 75, 29, 29, f22);
         }
-        tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+        drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
         delay(300);
       }
       
       
       //以下为点击确认键（0）时的反应 00
-      else if(readBtnA() == 0 && foodx1 == 22 && foody1 == 22 && food_page == 0)
+      else if(bA == 0 && foodx1 == 74 && foody1 == 74)
+      {
+        foodx1 = 22; foody1 = 22; foodx2 = 30; foody2 = 30;
+        return;
+      }
+      
+      else if(bA == 0 && foodx1 == 22 && foody1 == 22 && food_page == 0)
       {
         if(Hun_s <= 85)
         {
@@ -2734,7 +2755,7 @@ void Roomfood()
           pushImageScaled(75, 23, 29, 29, f02);
           pushImageScaled(23, 75, 29, 29, f03);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +15%", 26, 4, 2);
@@ -2749,7 +2770,7 @@ void Roomfood()
         }
       }
 
-      else if(readBtnA() == 0 && foodx1 == 74 && foody1 == 22 && food_page == 0)
+      else if(bA == 0 && foodx1 == 74 && foody1 == 22 && food_page == 0)
       {
         if(Hun_s <= 95)
         {
@@ -2796,7 +2817,7 @@ void Roomfood()
           pushImageScaled(75, 23, 29, 29, f02);
           pushImageScaled(23, 75, 29, 29, f03);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +5%", 26, 4, 2);
@@ -2811,7 +2832,7 @@ void Roomfood()
         }
       }
 
-      else if(readBtnA() == 0 && foodx1 == 22 && foody1 == 74 && food_page == 0)
+      else if(bA == 0 && foodx1 == 22 && foody1 == 74 && food_page == 0)
       {
         if(Hun_s <= 98)
         {
@@ -2858,7 +2879,7 @@ void Roomfood()
           pushImageScaled(75, 23, 29, 29, f02);
           pushImageScaled(23, 75, 29, 29, f03);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +2%", 26, 4, 2);
@@ -2875,7 +2896,7 @@ void Roomfood()
       //以上为点击确认键（0）时的反应 00
 
       //以下为点击确认键（0）时的反应 01
-      else if(readBtnA() == 0 && foodx1 == 22 && foody1 == 22 && food_page == 1)
+      else if(bA == 0 && foodx1 == 22 && foody1 == 22 && food_page == 1)
       {
         if(Hun_s <= 85)
         {
@@ -2922,7 +2943,7 @@ void Roomfood()
           pushImageScaled(75, 23, 29, 29, f05);
           pushImageScaled(23, 75, 29, 29, f06);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +15%", 26, 4, 2);
@@ -2937,7 +2958,7 @@ void Roomfood()
         }
       }
 
-      else if(readBtnA() == 0 && foodx1 == 74 && foody1 == 22 && food_page == 1)
+      else if(bA == 0 && foodx1 == 74 && foody1 == 22 && food_page == 1)
       {
         if(Hun_s <= 95)
         {
@@ -2984,7 +3005,7 @@ void Roomfood()
           pushImageScaled(75, 23, 29, 29, f05);
           pushImageScaled(23, 75, 29, 29, f06);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +5%", 26, 4, 2);
@@ -2999,7 +3020,7 @@ void Roomfood()
         }
       }
 
-      else if(readBtnA() == 0 && foodx1 == 22 && foody1 == 74 && food_page == 1)
+      else if(bA == 0 && foodx1 == 22 && foody1 == 74 && food_page == 1)
       {
         if(Hun_s <= 98)
         {
@@ -3046,7 +3067,7 @@ void Roomfood()
           pushImageScaled(75, 23, 29, 29, f05);
           pushImageScaled(23, 75, 29, 29, f06);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +2%", 26, 4, 2);
@@ -3063,7 +3084,7 @@ void Roomfood()
       //以上为点击确认键（0）时的反应 01
 
       //以下为点击确认键（0）时的反应 02
-      else if(readBtnA() == 0 && foodx1 == 22 && foody1 == 22 && food_page == 2)
+      else if(bA == 0 && foodx1 == 22 && foody1 == 22 && food_page == 2)
       {
         if(Hun_s <= 85)
         {
@@ -3110,7 +3131,7 @@ void Roomfood()
           pushImageScaled(75, 23, 29, 29, f08);
           pushImageScaled(23, 75, 29, 29, f09);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +15%", 26, 4, 2);
@@ -3125,7 +3146,7 @@ void Roomfood()
         }
       }
 
-      else if(readBtnA() == 0 && foodx1 == 74 && foody1 == 22 && food_page == 2)
+      else if(bA == 0 && foodx1 == 74 && foody1 == 22 && food_page == 2)
       {
         if(Hun_s <= 95)
         {
@@ -3172,7 +3193,7 @@ void Roomfood()
           pushImageScaled(75, 23, 29, 29, f08);
           pushImageScaled(23, 75, 29, 29, f09);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +5%", 26, 4, 2);
@@ -3187,7 +3208,7 @@ void Roomfood()
         }
       }
 
-      else if(readBtnA() == 0 && foodx1 == 22 && foody1 == 74 && food_page == 2)
+      else if(bA == 0 && foodx1 == 22 && foody1 == 74 && food_page == 2)
       {
         if(Hun_s <= 98)
         {
@@ -3234,7 +3255,7 @@ void Roomfood()
           pushImageScaled(75, 23, 29, 29, f08);
           pushImageScaled(23, 75, 29, 29, f09);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +2%", 26, 4, 2);
@@ -3251,7 +3272,7 @@ void Roomfood()
       //以上为点击确认键（0）时的反应 02
 
       //以下为点击确认键（0）时的反应 03
-      else if(readBtnA() == 0 && foodx1 == 22 && foody1 == 22 && food_page == 3)
+      else if(bA == 0 && foodx1 == 22 && foody1 == 22 && food_page == 3)
       {
         if(Hun_s <= 85)
         {
@@ -3298,7 +3319,7 @@ void Roomfood()
           pushImageScaled(75, 23, 29, 29, f11);
           pushImageScaled(23, 75, 29, 29, f12);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +15%", 26, 4, 2);
@@ -3313,7 +3334,7 @@ void Roomfood()
         }
       }
 
-      else if(readBtnA() == 0 && foodx1 == 74 && foody1 == 22 && food_page == 3)
+      else if(bA == 0 && foodx1 == 74 && foody1 == 22 && food_page == 3)
       {
         if(Hun_s <= 95)
         {
@@ -3360,7 +3381,7 @@ void Roomfood()
           pushImageScaled(75, 23, 29, 29, f11);
           pushImageScaled(23, 75, 29, 29, f12);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +5%", 26, 4, 2);
@@ -3375,7 +3396,7 @@ void Roomfood()
         }
       }
 
-      else if(readBtnA() == 0 && foodx1 == 22 && foody1 == 74 && food_page == 3)
+      else if(bA == 0 && foodx1 == 22 && foody1 == 74 && food_page == 3)
       {
         if(Hun_s <= 98)
         {
@@ -3422,7 +3443,7 @@ void Roomfood()
           pushImageScaled(75, 23, 29, 29, f11);
           pushImageScaled(23, 75, 29, 29, f12);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +2%", 26, 4, 2);
@@ -3439,7 +3460,7 @@ void Roomfood()
       //以上为点击确认键（0）时的反应 03
 
       //以下为点击确认键（0）时的反应 04
-      else if(readBtnA() == 0 && foodx1 == 22 && foody1 == 22 && food_page == 4)
+      else if(bA == 0 && foodx1 == 22 && foody1 == 22 && food_page == 4)
       {
         if(Hun_s <= 85)
         {
@@ -3486,7 +3507,7 @@ void Roomfood()
           pushImageScaled(75, 23, 29, 29, f14);
           pushImageScaled(23, 75, 29, 29, f15);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +15%", 26, 4, 2);
@@ -3501,7 +3522,7 @@ void Roomfood()
         }
       }
 
-      else if(readBtnA() == 0 && foodx1 == 74 && foody1 == 22 && food_page == 4)
+      else if(bA == 0 && foodx1 == 74 && foody1 == 22 && food_page == 4)
       {
         if(Hun_s <= 95)
         {
@@ -3548,7 +3569,7 @@ void Roomfood()
           pushImageScaled(75, 23, 29, 29, f14);
           pushImageScaled(23, 75, 29, 29, f15);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +5%", 26, 4, 2);
@@ -3563,7 +3584,7 @@ void Roomfood()
         }
       }
 
-      else if(readBtnA() == 0 && foodx1 == 22 && foody1 == 74 && food_page == 4)
+      else if(bA == 0 && foodx1 == 22 && foody1 == 74 && food_page == 4)
       {
         if(Hun_s <= 98)
         {
@@ -3610,7 +3631,7 @@ void Roomfood()
           pushImageScaled(75, 23, 29, 29, f14);
           pushImageScaled(23, 75, 29, 29, f15);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +2%", 26, 4, 2);
@@ -3627,7 +3648,7 @@ void Roomfood()
       //以上为点击确认键（0）时的反应 04
 
       //以下为点击确认键（0）时的反应 05
-      else if(readBtnA() == 0 && foodx1 == 22 && foody1 == 22 && food_page == 5)
+      else if(bA == 0 && foodx1 == 22 && foody1 == 22 && food_page == 5)
       {
         if(Hun_s <= 85)
         {
@@ -3674,7 +3695,7 @@ void Roomfood()
           pushImageScaled(75, 23, 29, 29, f17);
           pushImageScaled(23, 75, 29, 29, f18);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +15%", 26, 4, 2);
@@ -3689,7 +3710,7 @@ void Roomfood()
         }
       }
 
-      else if(readBtnA() == 0 && foodx1 == 74 && foody1 == 22 && food_page == 5)
+      else if(bA == 0 && foodx1 == 74 && foody1 == 22 && food_page == 5)
       {
         if(Hun_s <= 95)
         {
@@ -3736,7 +3757,7 @@ void Roomfood()
           pushImageScaled(75, 23, 29, 29, f17);
           pushImageScaled(23, 75, 29, 29, f18);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +5%", 26, 4, 2);
@@ -3751,7 +3772,7 @@ void Roomfood()
         }
       }
 
-      else if(readBtnA() == 0 && foodx1 == 22 && foody1 == 74 && food_page == 5)
+      else if(bA == 0 && foodx1 == 22 && foody1 == 74 && food_page == 5)
       {
         if(Hun_s <= 98)
         {
@@ -3798,7 +3819,7 @@ void Roomfood()
           pushImageScaled(75, 23, 29, 29, f17);
           pushImageScaled(23, 75, 29, 29, f18);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +2%", 26, 4, 2);
@@ -3815,7 +3836,7 @@ void Roomfood()
       //以上为点击确认键（0）时的反应 05
 
       //以下为点击确认键（0）时的反应 06
-      else if(readBtnA() == 0 && foodx1 == 22 && foody1 == 22 && food_page == 6)
+      else if(bA == 0 && foodx1 == 22 && foody1 == 22 && food_page == 6)
       {
         if(Hun_s <= 85)
         {
@@ -3862,7 +3883,7 @@ void Roomfood()
           pushImageScaled(75, 23, 29, 29, f20);
           pushImageScaled(23, 75, 29, 29, f21);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +15%", 26, 4, 2);
@@ -3877,7 +3898,7 @@ void Roomfood()
         }
       }
 
-      else if(readBtnA() == 0 && foodx1 == 74 && foody1 == 22 && food_page == 6)
+      else if(bA == 0 && foodx1 == 74 && foody1 == 22 && food_page == 6)
       {
         if(Hun_s <= 95)
         {
@@ -3924,7 +3945,7 @@ void Roomfood()
           pushImageScaled(75, 23, 29, 29, f20);
           pushImageScaled(23, 75, 29, 29, f21);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +5%", 26, 4, 2);
@@ -3939,7 +3960,7 @@ void Roomfood()
         }
       }
 
-      else if(readBtnA() == 0 && foodx1 == 22 && foody1 == 74 && food_page == 6)
+      else if(bA == 0 && foodx1 == 22 && foody1 == 74 && food_page == 6)
       {
         if(Hun_s <= 98)
         {
@@ -3986,7 +4007,7 @@ void Roomfood()
           pushImageScaled(75, 23, 29, 29, f20);
           pushImageScaled(23, 75, 29, 29, f21);
           pushImageScaled(75, 75, 29, 29, f22);
-          tft.drawRect(foodx1, foody1, foodx2, foody2, TFT_WHITE);
+          drawRectScaled(foodx1, foody1, foodx2, foody2, TFT_WHITE);
           //以上为吃东西的动画
           
           tft.drawString("Hunger +2%", 26, 4, 2);
@@ -4017,6 +4038,7 @@ void Roomsleep()
   if(readBtnA() == 0)
   {
     delay(300);
+    tft.resetViewport();
     tft.fillScreen(TFT_BLACK);
     tft.drawString("5 minutes", 10, 15, 2);
     tft.drawString("20 minutes", 10, 40, 2);
@@ -4028,7 +4050,10 @@ void Roomsleep()
     
     while(!(sleeptime == 150 || sleeptime == 600 || sleeptime == 1800 || sleeptime == 3))////////////把3改回14400
     {
-      if(readBtnB() == 0 && sleepy1 == 13 && sleep_page == 0)
+      if (checkBack()) { return; }  // extra-long press = back
+      int bA = readBtnA();
+      int bB = readBtnB();
+      if(bB == 0 && sleepy1 == 13 && sleep_page == 0)
       {
         tft.drawRect(sleepx1, sleepy1, sleepx2, sleepy2, TFT_BLACK);
         sleepy1 += 25;
@@ -4036,7 +4061,7 @@ void Roomsleep()
         delay(300);
       }
   
-      else if(readBtnB() == 0 && sleepy1 == 38 && sleep_page == 0)
+      else if(bB == 0 && sleepy1 == 38 && sleep_page == 0)
       {
         tft.drawRect(sleepx1, sleepy1, sleepx2, sleepy2, TFT_BLACK);
         sleepy1 += 25;
@@ -4044,7 +4069,7 @@ void Roomsleep()
         delay(300);
       }
   
-      else if(readBtnB() == 0 && sleepy1 == 63 && sleep_page == 0)
+      else if(bB == 0 && sleepy1 == 63 && sleep_page == 0)
       {
         tft.drawRect(sleepx1, sleepy1, sleepx2, sleepy2, TFT_BLACK);
         sleepy1 += 25;
@@ -4052,7 +4077,7 @@ void Roomsleep()
         delay(300);
       }
   
-      else if(readBtnB() == 0 && sleepy1 == 88 && sleep_page == 0)
+      else if(bB == 0 && sleepy1 == 88 && sleep_page == 0)
       {
         tft.fillScreen(TFT_BLACK);
         tft.drawString("Exit", 10, 15, 2);
@@ -4063,7 +4088,7 @@ void Roomsleep()
         delay(300);
       }
 
-      else if(readBtnB() == 0 && sleepy1 == 13 && sleep_page == 1)
+      else if(bB == 0 && sleepy1 == 13 && sleep_page == 1)
       {
         tft.fillScreen(TFT_BLACK);
         tft.drawString("5 minutes", 10, 15, 2);
@@ -4076,7 +4101,7 @@ void Roomsleep()
         delay(300);
       }
 
-      else if(readBtnA() == 0 && sleepy1 == 13 && sleep_page == 0)
+      else if(bA == 0 && sleepy1 == 13 && sleep_page == 0)
       {
         frame1 = 0;
         pushImageScaled(0, 12, 128, 104, sleepgif[frame1]);
@@ -4103,7 +4128,7 @@ void Roomsleep()
         Fat_mas += 2;
       }
 
-      else if(readBtnA() == 0 && sleepy1 == 38 && sleep_page == 0)
+      else if(bA == 0 && sleepy1 == 38 && sleep_page == 0)
       {
         frame1 = 0;
         pushImageScaled(0, 12, 128, 104, sleepgif[frame1]);
@@ -4130,7 +4155,7 @@ void Roomsleep()
         Fat_mas += 10;
       }
 
-      else if(readBtnA() == 0 && sleepy1 == 63 && sleep_page == 0)
+      else if(bA == 0 && sleepy1 == 63 && sleep_page == 0)
       {
         frame1 = 0;
         pushImageScaled(0, 12, 128, 104, sleepgif[frame1]);
@@ -4157,7 +4182,7 @@ void Roomsleep()
         Fat_mas += 20;
       }
 
-      else if(readBtnA() == 0 && sleepy1 == 88 && sleep_page == 0)
+      else if(bA == 0 && sleepy1 == 88 && sleep_page == 0)
       {
         frame1 = 0;
         pushImageScaled(0, 12, 128, 104, sleepgif[frame1]);
@@ -4184,7 +4209,7 @@ void Roomsleep()
         Fat_mas += 50;
       }
 
-      else if(readBtnA() == 0 && sleepy1 == 13 && sleep_page == 1)
+      else if(bA == 0 && sleepy1 == 13 && sleep_page == 1)
       {
         sleeptime = 600;//假装睡觉，实则退出
         delay(300);
@@ -4248,6 +4273,7 @@ void Shower()
 {
   if(readBtnA() == 0)
   {
+    tft.resetViewport();
     tft.fillScreen(TFT_BLACK);
     delay(300);
     if(Cle <= 90)
@@ -4275,215 +4301,125 @@ void Shower()
   }
 }
 
-void Shop()//图片尺寸为：x轴不超过126，y轴不超过98，出发点为1，1.即（1，1，126，98）
+void Targets()
 {
-  if(readBtnA() == 0)
-  {
-    shopx1 = 101;
-    shopy1 = 99;
-    shopx2 = 26;
-    shopy2 = 18;
+  if (readBtnA() != 0) return;   // consume the entry hold
+  delay(350);
+  int level = 0;     // 0 = AP list, 1 = action menu
+  int sel = 0;       // 0=Scan all, 1..n=AP, n+1=Exit
+  int act = 0;
+  bool redraw = true;
+  const char* ACT[] = { "Capture Handshake", "Grab PMKID", "Deauth", "< Back" };
+
+  auto toast = [&](const char* m) {
+    tft.resetViewport();
     tft.fillScreen(TFT_BLACK);
-    tft.drawRect(shopx1, shopy1, shopx2, shopy2, TFT_WHITE);
-    tft.drawString("Exit", 103, 100, 2);
-    delay(300);
-    while(!(shopx1 == 101 && shopy1 == 99 && readBtnA() == 0))
-    {
-      if (checkBack()) { return; }  // extra-long press = back
-      if(shopx1 == 0 && shopy1 == 0 && shopx2 == 128 && shopy2 == 100 && readBtnB() == 0)
-      {
-        tft.drawRect(shopx1, shopy1, shopx2, shopy2, TFT_BLACK);
-        shopx1 = 101;
-        shopy1 = 99;
-        shopx2 = 26;
-        shopy2 = 18;
-        tft.drawRect(shopx1, shopy1, shopx2, shopy2, TFT_WHITE);
-        delay(200);
-      }
+    tft.setTextColor(TFT_GREEN, TFT_BLACK);
+    tft.drawString(m, 18, 70, 2);
+    delay(1100);
+  };
 
-      else if(shopx1 == 101 && shopy1 == 99 && shopx2 == 26 && shopy2 == 18 && readBtnB() == 0)
-      {
-        tft.drawRect(shopx1, shopy1, shopx2, shopy2, TFT_BLACK);
-        shopx1 = 0;
-        shopy1 = 0;
-        shopx2 = 128;
-        shopy2 = 100;
-        tft.drawRect(shopx1, shopy1, shopx2, shopy2, TFT_WHITE);
-        delay(200);
-      }
-      switch(picture)
-      {
-        case 0:
-        {
-          pushImageScaled(1, 1, 126, 83, colorgif[0]);
-        }
-        break;
-    
-        case 1:
-        {
-          pushImageScaled(1, 1, 126, 83, colorgif[1]);
-        }
-        break;
-    
-        case 2:
-        {
-          pushImageScaled(1, 1, 126, 83, colorgif[2]);
-        }
-        break;
+  unsigned long lastRefresh = 0;
+  while (true) {
+    unsigned long now = millis();
+    g_wifiAudit.autoTick(now);      // advance auto phases here too (loop() is blocked by this screen)
+    g_wifiAudit.tick(now);          // keep the audit engine alive while this screen blocks loop()
+    // live refresh of the AP list while a scan/capture is running
+    if (g_wifiAudit.mode != AUDIT_IDLE && now - lastRefresh > 800) {
+      lastRefresh = now;
+      if (level == 0) redraw = true;
+    }
 
-        case 3:
-        {
-          pushImageScaled(1, 1, 126, 83, colorgif[3]);
-        }
-        break;
+    int n = g_wifiAudit.apCount; if (n > 4) n = 4;
+    int listN = n + 3;              // Auto + Scan all + APs + Exit
 
-        case 4:
-        {
-          pushImageScaled(1, 1, 126, 83, colorgif[4]);
-        }
-        break;
+    if (readBtnB() == 0) {          // tap = move
+      if (level == 0) sel = (sel + 1) % listN;
+      else            act = (act + 1) % 4;
+      redraw = true; delay(120);
+    }
 
-        case 5:
-        {
-          pushImageScaled(1, 1, 126, 83, colorgif[5]);
-        }
-        break;
-      }
-
-      //以下为确认购买图片
-      if(shopx1 == 0 && shopy1 == 0 && shopx2 == 128 && shopy2 == 100 && readBtnA() == 0)
-      {
-        if(Exp >= 10 && picture_group[pic] == 0)
-        {
-          tft.fillScreen(TFT_BLACK);
-          tft.drawString("Buy this picture", 15, 20, 2);
-          tft.drawString("with", 55, 40, 2);
-          tft.drawString("10 coins?", 32, 60, 2);
-          tft.drawString("Yes", 25, 87, 2);
-          tft.drawString("No", 93, 87, 2);
-          shopx1 = 22;
-          shopy1 = 86;
-          shopx2 = 27;
-          shopy2 = 18;
-          tft.drawRect(shopx1, shopy1, shopx2, shopy2, TFT_WHITE);
-          delay(300);
-          while(buy_j != 1)
-          {
-            if(shopx1 == 22 && shopy1 == 86 && readBtnB() == 0)
-            {
-              tft.drawRect(shopx1, shopy1, shopx2, shopy2, TFT_BLACK);
-              shopx1 = 90;
-              shopy1 = 86;
-              tft.drawRect(shopx1, shopy1, shopx2, shopy2, TFT_WHITE);
-              delay(300);
-            }
-    
-            else if(shopx1 == 90 && shopy1 == 86 && readBtnB() == 0)
-            {
-              tft.drawRect(shopx1, shopy1, shopx2, shopy2, TFT_BLACK);
-              shopx1 = 22;
-              shopy1 = 86;
-              tft.drawRect(shopx1, shopy1, shopx2, shopy2, TFT_WHITE);
-              delay(300);
-            }
-  
-            else if(shopx1 == 22 && shopy1 == 86 && readBtnA() == 0)//确认购买Yes
-            {
-              tft.fillScreen(TFT_BLACK);
-              tft.drawString("Success", 40, 50, 2);
-              Exp_mas += 100;
-              buy_j += 1;
-              picture_group[pic] += 1;
-              delay(1000);
-            }
-  
-            else if(shopx1 == 90 && shopy1 == 86 && readBtnA() == 0)//放弃购买No
-            {
-              tft.fillScreen(TFT_BLACK);
-              buy_j += 1;
-            }
-          }
-          buy_j = 0;
-          delay(300);
-          shopx1 = 101;
-          shopy1 = 99;
-          shopx2 = 26;
-          shopy2 = 18;
-          tft.drawRect(shopx1, shopy1, shopx2, shopy2, TFT_WHITE);
-          tft.drawString("Exit", 103, 100, 2);
-        }
-
-        else if(picture_group[pic] >= 1)
-        {
-          tft.fillScreen(TFT_BLACK);
-          tft.drawString("You have bought", 11, 40, 2);
-          tft.drawString("this picture", 28, 60, 2);
-          delay(1000);
-          shopx1 = 101;
-          shopy1 = 99;
-          shopx2 = 26;
-          shopy2 = 18;
-          tft.drawRect(shopx1, shopy1, shopx2, shopy2, TFT_WHITE);
-          tft.drawString("Exit", 103, 100, 2);
-        }
-
-        else if(Exp < 10)
-        {
-          tft.fillScreen(TFT_BLACK);
-          tft.drawString("Not enough coins", 10, 50, 2);
-          delay(1000);
-          shopx1 = 101;
-          shopy1 = 99;
-          shopx2 = 26;
-          shopy2 = 18;
-          tft.drawRect(shopx1, shopy1, shopx2, shopy2, TFT_WHITE);
-          tft.drawString("Exit", 103, 100, 2);
-        }
+    if (readBtnA() == 0) {          // hold = choose / execute
+      if (level == 0) {
+        if (sel == 0) { g_wifiAudit.autoToggle(); toast(g_wifiAudit.autoMode ? "AUTO ON" : "AUTO OFF"); redraw = true; }
+        else if (sel == 1) { g_wifiAudit.startScan(); toast("Scan started"); redraw = true; }
+        else if (sel == listN - 1) { break; }      // Exit
+        else { level = 1; act = 0; redraw = true; } // AP -> actions
+      } else {
+        int ap = sel - 2;
+        const uint8_t* b = g_wifiAudit.aps[ap].bssid;
+        if      (act == 0) { g_wifiAudit.startHandshakeCapture(b, 25000); toast("Handshake 25s"); }
+        else if (act == 1) { g_wifiAudit.startPMKIDCapture(20000);        toast("PMKID 20s"); }
+        else if (act == 2) { g_wifiAudit.startDeauth(b, nullptr, 12000);  toast("Deauth 12s"); }
+        level = 0; redraw = true;  // act==3 (< Back) just returns to list
       }
     }
-    mainicon();
-    delay(300);
-  }
-}
 
-void Box()
-{
-  int i = 0;
-  if(readBtnA() == 0)
-  {
-    tft.fillScreen(TFT_BLACK);
-    tft.drawString("Welcome To The", 17, 40, 2);
-    tft.drawString("Collection Box", 22, 60, 2);
-    tft.drawString("Exit", 100, 100, 2);
-    //tft.drawRect(boxx1, boxy1, boxx2, boxy2, TFT_WHITE);
-    delay(300);
-    while(readBtnA() != 0)
-    {
-      if (checkBack()) { return; }  // extra-long press = back
-      if(readBtnB() == 0)
-      {
-        if(picture_group[i] == 1)
-        {
-          pushImageScaled(1, 1, 126, 83, colorgif[i]);
-          tft.drawString(String(i + 1), 10, 100, 2);
+    if (redraw) {
+      redraw = false;
+      tft.resetViewport();          // clear the WHOLE screen, not just the game viewport
+      tft.fillScreen(TFT_BLACK);
+      char buf[48];
+      if (level == 0) {
+        tft.setTextColor(TFT_CYAN, TFT_BLACK);
+        tft.drawString("-- TARGETS --", 2, 3, 2);
+        auto row = [&](int idx, const char* txt, uint16_t col) {
+          int y = 22 + idx * 18;
+          if (sel == idx) tft.fillRect(0, y - 1, 236, 17, 0x1082);
+          tft.setTextColor(col, (sel == idx) ? 0x1082 : TFT_BLACK);
+          tft.drawString(txt, 4, y, 2);
+        };
+        row(0, g_wifiAudit.autoMode ? "Auto: ON" : "Auto: OFF",
+            g_wifiAudit.autoMode ? TFT_GREEN : 0x8C71);
+        row(1, "Scan all", TFT_GREEN);
+        for (int i = 0; i < n; i++) {
+          const WifiAuditAP& a = g_wifiAudit.aps[i];
+          bool cap = a.handshakeCaptured || a.pmkidCaptured;
+          snprintf(buf, sizeof(buf), "%-11s C%-2d%s", a.ssid[0] ? a.ssid : "(hidden)", a.channel, cap ? " CAP" : "");
+          row(2 + i, buf, cap ? TFT_GREEN : TFT_WHITE);
         }
-        else if(picture_group[i] != 1)
-        {
-          tft.fillScreen(TFT_BLACK);
-          tft.drawString("Did not buy", 28, 40, 2);
-          tft.drawString("this picture", 28, 60, 2);
-          tft.drawString(String(i + 1), 10, 100, 2);
-          tft.drawString("Exit", 100, 100, 2);
-          //tft.drawRect(boxx1, boxy1, boxx2, boxy2, TFT_WHITE);
+        if (g_wifiAudit.apCount == 0) {
+          tft.setTextColor(0x5ACB, TFT_BLACK);
+          tft.drawString("No APs. Use Scan all.", 4, 22 + 2 * 18, 1);
         }
-        ++i;
-        delay(300);
+        row(n + 2, "< Exit", 0x8C71);
+        // live status: scan info while scanning, attack counters while attacking
+        char st[48];
+        if (g_wifiAudit.mode == AUDIT_HANDSHAKE || g_wifiAudit.mode == AUDIT_PMKID ||
+            g_wifiAudit.mode == AUDIT_DEAUTH) {
+          snprintf(st, sizeof(st), "%s CH%d HS%u PM%u DE%lu",
+                   g_wifiAudit.modeStr(), g_wifiAudit.currentChannel,
+                   g_wifiAudit.getHandshakeCompleteCount(),
+                   g_wifiAudit.pmkidCount,
+                   (unsigned long)g_wifiAudit.deauthsSent);
+        } else {
+          snprintf(st, sizeof(st), "%s CH%d Pk%lu MG%lu",
+                   g_wifiAudit.modeStr(), g_wifiAudit.currentChannel,
+                   (unsigned long)g_wifiAudit.totalPackets,
+                   (unsigned long)g_wifiAudit.mgmtPackets);
+        }
+        tft.setTextColor(TFT_GREEN, TFT_BLACK);
+        tft.drawString(st, 2, 142, 1);
+        tft.setTextColor(0x5ACB, TFT_BLACK);
+        tft.drawString("tap=move  hold=select", 2, 156, 1);
+      } else {
+        int ap = sel - 2;
+        tft.setTextColor(TFT_YELLOW, TFT_BLACK);
+        snprintf(buf, sizeof(buf), "AP: %-14s", g_wifiAudit.aps[ap].ssid[0] ? g_wifiAudit.aps[ap].ssid : "(hidden)");
+        tft.drawString(buf, 2, 3, 2);
+        for (int i = 0; i < 4; i++) {
+          int y = 28 + i * 22;
+          if (act == i) tft.fillRect(0, y - 2, 236, 20, 0x2104);
+          uint16_t col = (i == 2) ? TFT_RED : TFT_WHITE;
+          tft.setTextColor(col, (act == i) ? 0x2104 : TFT_BLACK);
+          tft.drawString(ACT[i], 8, y, 2);
+        }
+        tft.setTextColor(0x5ACB, TFT_BLACK);
+        tft.drawString("tap=move  hold=run", 2, 156, 1);
       }
     }
-    i = 0;
-    mainicon();
-    delay(300);
   }
+  mainicon();
 }
 
 void peace()
@@ -4505,6 +4441,7 @@ void Rooms()
   if(readBtnA() == 0)
   {
     delay(300);
+    tft.resetViewport();
     tft.fillScreen(TFT_BLACK);
     roomwhitex = 83, roomwhitey = 16;
     pushImageScaled(0, 12, 128, 104, roomwhite);
@@ -5112,6 +5049,7 @@ void PetStatus()
     if (checkBack()) { return; }
     if (drawn) continue;
     drawn = true;
+    tft.resetViewport();
     tft.fillScreen(TFT_BLACK);
 
     const char* name = g_llm.traits.name[0] ? g_llm.traits.name : "Sablina";
@@ -5169,94 +5107,6 @@ void PetStatus()
   mainicon();
 }
 
-// ── 5. Achievements ──────────────────────────────────────────────
-void Achievements()
-{
-  if (readBtnA() != 0) return;
-  delay(300);
-  int pg = 0;
-  bool redraw = true;
-
-  struct Badge { const char* name; const char* desc; uint32_t val; uint32_t goal; };
-  uint32_t hs  = g_wifiAudit.getHandshakeCompleteCount();
-  uint32_t pmk = g_wifiAudit.pmkidCount;
-  uint32_t dea = g_wifiAudit.deauthsSent;
-  Badge badges[] = {
-    { "First Bite",    "Feed 1 time",      g_lifetime.foodEaten,   1   },
-    { "Gourmet",       "Feed 50 times",    g_lifetime.foodEaten,   50  },
-    { "Feast Master",  "Feed 200 times",   g_lifetime.foodEaten,   200 },
-    { "Script Kiddie", "Capture 1 HS",     hs,                     1   },
-    { "Pkt Hunter",    "Capture 25 HS",    hs,                     25  },
-    { "PMKID Rookie",  "Grab 1 PMKID",     pmk,                    1   },
-    { "PMKID Lord",    "Grab 50 PMKIDs",   pmk,                    50  },
-    { "Deauth Storm",  "Send 10 deauths",  dea,                    10  },
-    { "Net Scout",     "Scan 20 times",    g_lifetime.wifiScans,   20  },
-    { "Shopaholic",    "Spend 100 coins",  g_lifetime.coinsSpent,  100 },
-    { "Rich Pet",      "Earn 500 coins",   g_lifetime.coinsEarned, 500 },
-    { "Survivor",      "Alive 7 days",     g_ageDays,              7   },
-    { "Veteran",       "Alive 30 days",    g_ageDays,              30  },
-    { "Clean Freak",   "Clean 30 times",   g_lifetime.cleans,      30  },
-    { "Gamer",         "Play 20 games",    g_lifetime.gamesPlayed, 20  },
-    { "Champion",      "Win 50 games",     g_lifetime.gamesWon,    50  },
-    { "Net Whale",     "Find 50+ nets",    g_lifetime.maxNets,     50  },
-    { "Cuddly",        "Pet 25 times",     g_lifetime.pets,        25  },
-  };
-  const int NUM_BADGES = 18;
-  int unlocked = 0;
-  for (int i = 0; i < NUM_BADGES; i++) if (badges[i].val >= badges[i].goal) unlocked++;
-
-  while (readBtnA() != 0) {
-    if (checkBack()) { return; }
-    if (readBtnB() == 0) { pg = (pg + 1) % 4; redraw = true; delay(300); }
-    if (!redraw) continue;
-    redraw = false;
-    tft.fillScreen(TFT_BLACK);
-
-    if (pg < 3) {
-      tft.setTextColor(TFT_YELLOW, TFT_BLACK);
-      char hdr[32]; snprintf(hdr, sizeof(hdr), "ACHIEVEMENTS %d/%d  Pg %d/3", unlocked, NUM_BADGES, pg + 1);
-      tft.drawString(hdr, 2, 3, 2);
-      int start = pg * 6;
-      for (int i = 0; i < 6 && start + i < NUM_BADGES; i++) {
-        const Badge& b = badges[start + i];
-        bool done = b.val >= b.goal;
-        int ly = 20 + i * 22;
-        tft.setTextColor(done ? TFT_GREEN : 0x4208, TFT_BLACK);
-        tft.drawString(done ? "*" : "o", 2, ly, 2);
-        tft.setTextColor(done ? TFT_YELLOW : TFT_WHITE, TFT_BLACK);
-        tft.drawString(b.name, 14, ly, 2);
-        tft.setTextColor(done ? TFT_GREEN : 0x6B6D, TFT_BLACK);
-        char prog[24];
-        if (done) snprintf(prog, sizeof(prog), "DONE");
-        else      snprintf(prog, sizeof(prog), "%lu/%lu", (unsigned long)b.val, (unsigned long)b.goal);
-        tft.drawString(prog, 14, ly + 10, 1);
-        tft.setTextColor(0x5ACB, TFT_BLACK);
-        tft.drawString(b.desc, 70, ly + 10, 1);
-      }
-    } else {
-      // Hacker rank card
-      uint32_t pts = hs * 5 + pmk * 3 + dea + g_lifetime.wifiScans * 2 + g_lifetime.maxNets;
-      tft.setTextColor(TFT_RED, TFT_BLACK);
-      tft.drawString("☠ HACKER RANK", 2, 3, 2);
-      tft.setTextColor(TFT_YELLOW, TFT_BLACK);
-      char buf[48];
-      snprintf(buf, sizeof(buf), "Rank: %s", _rankStr(pts));
-      tft.drawString(buf, 2, 22, 2);
-      tft.setTextColor(TFT_WHITE, TFT_BLACK);
-      snprintf(buf, sizeof(buf), "Hack pts:  %lu", (unsigned long)pts);   tft.drawString(buf, 2, 40, 2);
-      snprintf(buf, sizeof(buf), "Handshks:  %lu", (unsigned long)hs);    tft.drawString(buf, 2, 56, 2);
-      snprintf(buf, sizeof(buf), "PMKIDs:    %lu", (unsigned long)pmk);   tft.drawString(buf, 2, 72, 2);
-      snprintf(buf, sizeof(buf), "Deauths:   %lu", (unsigned long)dea);   tft.drawString(buf, 2, 88, 2);
-      snprintf(buf, sizeof(buf), "WiFi scns: %lu", (unsigned long)g_lifetime.wifiScans); tft.drawString(buf, 2, 104, 2);
-      snprintf(buf, sizeof(buf), "Max nets:  %lu", (unsigned long)g_lifetime.maxNets);   tft.drawString(buf, 2, 120, 2);
-      tft.setTextColor(0x5ACB, TFT_BLACK);
-      snprintf(buf, sizeof(buf), "Badges: %d/%d", unlocked, NUM_BADGES); tft.drawString(buf, 2, 138, 2);
-    }
-    tft.setTextColor(0x5ACB, TFT_BLACK);
-    tft.drawString("B=next pg  hold=back", 2, 155, 1);
-  }
-  mainicon();
-}
 
 // ── 6. Tools ─────────────────────────────────────────────────────
 void Tools()
@@ -5271,6 +5121,7 @@ void Tools()
     if (readBtnB() == 0) { pg = (pg + 1) % 5; redraw = true; delay(300); }
     if (!redraw) continue;
     redraw = false;
+    tft.resetViewport();
     tft.fillScreen(TFT_BLACK);
 
     char buf[64];
@@ -5395,177 +5246,78 @@ void Tools()
 }
 
 // ── 7. Stats ─────────────────────────────────────────────────────
-void Stats()
+void Consola()
 {
   if (readBtnA() != 0) return;
   delay(300);
-  int pg = 0;
+  char reply[200] = "";
+  bool haveReply = false;
   bool redraw = true;
+  bool doThink = false;
 
   while (readBtnA() != 0) {
     if (checkBack()) { return; }
-    if (readBtnB() == 0) { pg = (pg + 1) % 6; redraw = true; delay(300); }
-    if (!redraw) continue;
-    redraw = false;
-    tft.fillScreen(TFT_BLACK);
+    if (readBtnB() == 0) { haveReply = false; redraw = true; delay(300); } // B = nueva lectura
 
-    char buf[64];
-    if (pg == 0) {
-      // Pet vitals with bars
-      tft.setTextColor(TFT_YELLOW, TFT_BLACK);
-      const char* name = g_llm.traits.name[0] ? g_llm.traits.name : "Sablina";
-      snprintf(buf, sizeof(buf), "%s  %s  %s", name, STAGE_NAMES[g_petStage], g_llm.moodName());
-      tft.drawString(buf, 2, 3, 2);
+    if (redraw) {
+      redraw = false;
+      tft.resetViewport();          // clear the WHOLE screen, not just the game viewport
+      tft.fillScreen(TFT_BLACK);
+      tft.setTextColor(TFT_CYAN, TFT_BLACK);
+      tft.drawString("-- CONSOLE --", 2, 3, 2);
+      uint32_t hs = g_wifiAudit.getHandshakeCompleteCount();
+      char buf[48];
       tft.setTextColor(0x5ACB, TFT_BLACK);
-      snprintf(buf, sizeof(buf), "Age: %lud %luh  Coins: %d", (unsigned long)g_ageDays, (unsigned long)g_ageHours, Exp);
-      tft.drawString(buf, 2, 20, 2);
-
-      auto statsBar = [](int y, const char* lbl, int val, uint16_t col) {
-        tft.setTextColor(0x8C71, TFT_BLACK);
-        tft.drawString(lbl, 2, y, 2);
-        _drawBar(36, y, 140, 9, val, (val < 30) ? (uint16_t)TFT_RED : col);
-        char n[8]; snprintf(n, sizeof(n), "%d", val);
-        tft.setTextColor(TFT_WHITE, TFT_BLACK);
-        tft.drawString(n, 182, y, 2);
-      };
-      statsBar(38,  "HUN", Hun, TFT_ORANGE);
-      statsBar(54,  "HAP", Fat, TFT_SKYBLUE);
-      statsBar(70,  "HP ", Cle, TFT_GREEN);
-      // Trait bars
-      statsBar(90,  "PLY", g_llm.traits.playfulness, 0xC97A);
-      statsBar(106, "SOC", g_llm.traits.sociability,  0xFF9A);
-      statsBar(122, "GRM", g_llm.traits.grumpiness,   TFT_RED);
-
-      tft.setTextColor(0x5ACB, TFT_BLACK);
-      snprintf(buf, sizeof(buf), "WiFi:%s  BLE:%s",
-               g_wifiEnabled ? "ON" : "OFF",
-               g_ble.deviceConnected ? "APP" : "ADV");
-      tft.drawString(buf, 2, 140, 2);
-    } else if (pg == 1) {
-      // Time & Age
-      tft.setTextColor(TFT_YELLOW, TFT_BLACK);
-      tft.drawString("-- Time & Age --", 2, 3, 2);
-      tft.setTextColor(TFT_WHITE, TFT_BLACK);
-      snprintf(buf, sizeof(buf), "Age:   %lud %luh", (unsigned long)g_ageDays, (unsigned long)g_ageHours);
+      snprintf(buf, sizeof(buf), "APs:%u  HS:%lu  PMKID:%u",
+               g_wifiAudit.apCount, (unsigned long)hs, g_wifiAudit.pmkidCount);
       tft.drawString(buf, 2, 22, 2);
-      snprintf(buf, sizeof(buf), "Stage: %s", STAGE_NAMES[g_petStage]);
-      tft.drawString(buf, 2, 40, 2);
-      snprintf(buf, sizeof(buf), "Alive: %s", g_petAlive ? "YES" : "NO");
-      tft.setTextColor(g_petAlive ? TFT_GREEN : TFT_RED, TFT_BLACK);
-      tft.drawString(buf, 2, 58, 2);
-      tft.setTextColor(TFT_WHITE, TFT_BLACK);
-      snprintf(buf, sizeof(buf), "Sick:  %s", g_petSick ? "YES" : "NO");
-      tft.setTextColor(g_petSick ? TFT_RED : TFT_GREEN, TFT_BLACK);
-      tft.drawString(buf, 2, 76, 2);
-      tft.setTextColor(TFT_WHITE, TFT_BLACK);
-      unsigned long upSec = millis() / 1000;
-      snprintf(buf, sizeof(buf), "Uptime: %02lu:%02lu:%02lu",
-               upSec / 3600, (upSec % 3600) / 60, upSec % 60);
-      tft.drawString(buf, 2, 96, 2);
-    } else if (pg == 2) {
-      // WiFi Environment
-      tft.setTextColor(TFT_YELLOW, TFT_BLACK);
-      tft.drawString("-- Environment --", 2, 3, 2);
-      tft.setTextColor(TFT_WHITE, TFT_BLACK);
-      snprintf(buf, sizeof(buf), "APs found: %u", g_wifiAudit.apCount);        tft.drawString(buf, 2, 22, 2);
-      if (g_wifiAudit.apCount > 0) {
-        int totalRSSI = 0;
-        for (int i = 0; i < g_wifiAudit.apCount; i++) totalRSSI += g_wifiAudit.aps[i].rssi;
-        int avgRSSI = totalRSSI / g_wifiAudit.apCount;
-        snprintf(buf, sizeof(buf), "Avg RSSI:  %d dBm", avgRSSI);              tft.drawString(buf, 2, 40, 2);
-        // Count open/WPA
-        int openCount = 0, wpaCount = 0, hidCount = 0;
-        for (int i = 0; i < g_wifiAudit.apCount; i++) {
-          if (g_wifiAudit.aps[i].encryption == 0) openCount++;
-          else wpaCount++;
-          if (g_wifiAudit.aps[i].ssid[0] == 0) hidCount++;
-        }
-        snprintf(buf, sizeof(buf), "Open: %d  WPA: %d  Hidden: %d", openCount, wpaCount, hidCount);
-        tft.drawString(buf, 2, 58, 2);
+      if (!haveReply) {
+        tft.setTextColor(TFT_YELLOW, TFT_BLACK);
+        tft.drawString("Sablina analyzing...", 2, 42, 2);
+        doThink = true;
       }
-      tft.setTextColor(TFT_CYAN, TFT_BLACK);
-      snprintf(buf, sizeof(buf), "BLE peer: %s", g_ble.peerVisible() ? g_ble.peerName() : "none");
-      tft.drawString(buf, 2, 80, 2);
-      tft.setTextColor(TFT_WHITE, TFT_BLACK);
-      snprintf(buf, sizeof(buf), "Scan mode: %s", g_wifiAudit.modeStr());
-      tft.drawString(buf, 2, 98, 2);
-    } else if (pg == 3) {
-      // System
-      tft.setTextColor(TFT_YELLOW, TFT_BLACK);
-      tft.drawString("-- System --", 2, 3, 2);
-      tft.setTextColor(TFT_WHITE, TFT_BLACK);
-      tft.drawString("Firmware: Sablina 2.0", 2, 22, 2);
-      tft.drawString("MCU: ESP32-S3", 2, 40, 2);
-      unsigned long upSec2 = millis() / 1000;
-      snprintf(buf, sizeof(buf), "Uptime: %02lu:%02lu:%02lu",
-               upSec2 / 3600, (upSec2 % 3600) / 60, upSec2 % 60);
-      tft.drawString(buf, 2, 58, 2);
-      snprintf(buf, sizeof(buf), "WiFi: %s  BLE: %s", g_wifiEnabled ? "ON" : "OFF",
-               g_ble.deviceConnected ? "APP" : "ADV");
-      tft.drawString(buf, 2, 76, 2);
-      snprintf(buf, sizeof(buf), "LLM: %s", g_llm.isForceOffline() ? "OFFLINE" : "AUTO");
-      tft.drawString(buf, 2, 94, 2);
-      snprintf(buf, sizeof(buf), "Alive: %s  Stage: %s", g_petAlive ? "YES" : "NO",
-               STAGE_NAMES[g_petStage]);
-      tft.drawString(buf, 2, 112, 2);
-    } else if (pg == 4) {
-      // Lifetime counters
-      tft.setTextColor(TFT_YELLOW, TFT_BLACK);
-      tft.drawString("-- Lifetime --", 2, 3, 2);
-      tft.setTextColor(TFT_WHITE, TFT_BLACK);
-      snprintf(buf, sizeof(buf), "Food eaten:   %lu", (unsigned long)g_lifetime.foodEaten);     tft.drawString(buf, 2, 22, 2);
-      snprintf(buf, sizeof(buf), "Cleans:       %lu", (unsigned long)g_lifetime.cleans);        tft.drawString(buf, 2, 38, 2);
-      snprintf(buf, sizeof(buf), "Sleeps:       %lu", (unsigned long)g_lifetime.sleeps);        tft.drawString(buf, 2, 54, 2);
-      snprintf(buf, sizeof(buf), "Games played: %lu", (unsigned long)g_lifetime.gamesPlayed);   tft.drawString(buf, 2, 70, 2);
-      snprintf(buf, sizeof(buf), "Games won:    %lu", (unsigned long)g_lifetime.gamesWon);      tft.drawString(buf, 2, 86, 2);
-      tft.setTextColor(TFT_YELLOW, TFT_BLACK);
-      snprintf(buf, sizeof(buf), "Coins earned: %lu", (unsigned long)g_lifetime.coinsEarned);   tft.drawString(buf, 2, 102, 2);
-      snprintf(buf, sizeof(buf), "Coins spent:  %lu", (unsigned long)g_lifetime.coinsSpent);    tft.drawString(buf, 2, 118, 2);
-      tft.setTextColor(TFT_CYAN, TFT_BLACK);
-      snprintf(buf, sizeof(buf), "WiFi scans:   %lu", (unsigned long)g_lifetime.wifiScans);     tft.drawString(buf, 2, 134, 2);
-    } else {
-      // pg == 5: Achievements / Badges
-      uint32_t hs  = g_wifiAudit.getHandshakeCompleteCount();
-      uint32_t pmk = g_wifiAudit.pmkidCount;
-      uint32_t dea = g_wifiAudit.deauthsSent;
-      uint32_t pts = hs * 5 + pmk * 3 + dea + g_lifetime.wifiScans * 2 + g_lifetime.maxNets;
-      // 10 badges stored as parallel arrays (const-sized, ROM-friendly)
-      static const char* bname[] = {
-        "1stBite","Gourmet","PktHntr","DeAuStm",
-        "NetSct", "Survivor","Veteran","Champion",
-        "Shopaholic","RichPet"
-      };
-      uint32_t bval[10] = {
-        g_lifetime.foodEaten, g_lifetime.foodEaten,
-        hs, dea,
-        g_lifetime.wifiScans, g_ageDays, g_ageDays,
-        g_lifetime.gamesWon,
-        g_lifetime.coinsSpent, g_lifetime.coinsEarned
-      };
-      static const uint32_t bgoal[10] = { 1,50, 25,10, 20,7,30, 50, 100,500 };
-      int unlocked = 0;
-      for (int i = 0; i < 10; i++) if (bval[i] >= bgoal[i]) unlocked++;
+      tft.setTextColor(0x5ACB, TFT_BLACK);
+      tft.drawString("B=more  hold=back", 2, 155, 1);
+    }
 
-      tft.setTextColor(TFT_YELLOW, TFT_BLACK);
-      snprintf(buf, sizeof(buf), "BADGES %d/10  %s", unlocked, _rankStr(pts));
-      tft.drawString(buf, 2, 3, 2);
-      // 2-column grid, 5 rows
-      for (int i = 0; i < 10; i++) {
-        bool done = bval[i] >= bgoal[i];
-        int bx = 2 + (i % 2) * 114;
-        int by = 22 + (i / 2) * 26;
-        tft.setTextColor(done ? TFT_GREEN : 0x7BEF, TFT_BLACK);
-        snprintf(buf, sizeof(buf), "%s%s", done ? "*" : "o", bname[i]);
-        tft.drawString(buf, bx, by, 2);
-        if (!done) {
-          tft.setTextColor(0x5ACB, TFT_BLACK);
-          snprintf(buf, sizeof(buf), "%lu/%lu", (unsigned long)bval[i], (unsigned long)bgoal[i]);
-          tft.drawString(buf, bx, by + 11, 1);
+    if (doThink) {
+      doThink = false;
+      if (!internal_llm_is_ready()) {
+        strlcpy(reply, "brain loading...", sizeof(reply));
+      } else {
+        char prompt[128];
+        uint32_t hs = g_wifiAudit.getHandshakeCompleteCount();
+        snprintf(prompt, sizeof(prompt),
+                 "Sablina hacker scan. %u wifi nets, %lu handshakes nearby. Sablina says:",
+                 g_wifiAudit.apCount, (unsigned long)hs);
+        if (!internal_llm_generate(prompt, 36, reply, sizeof(reply)) || !reply[0]) {
+          strlcpy(reply, "...red en silencio.", sizeof(reply));
+        }
+      }
+      haveReply = true;
+      // Dibujar respuesta con salto de palabra
+      tft.fillRect(0, 40, 320, 110, TFT_BLACK);
+      tft.setTextColor(TFT_GREEN, TFT_BLACK);
+      int x = 2, y = 44; const int maxX = 300, lineH = 18;
+      char word[28]; int wi = 0;
+      int spw = tft.textWidth(" ", 2);
+      for (int i = 0; ; i++) {
+        char c = reply[i];
+        if (c == ' ' || c == '\n' || c == '\0') {
+          word[wi] = 0;
+          if (wi > 0) {
+            int wpx = tft.textWidth(word, 2);
+            if (x + wpx > maxX) { x = 2; y += lineH; if (y > 148) break; }
+            tft.drawString(word, x, y, 2);
+            x += wpx + spw;
+          }
+          wi = 0;
+          if (c == '\0') break;
+        } else if (wi < (int)sizeof(word) - 1) {
+          word[wi++] = c;
         }
       }
     }
-    tft.setTextColor(0x5ACB, TFT_BLACK);
-    tft.drawString("B=next pg  hold=back", 2, 155, 1);
   }
   mainicon();
 }
@@ -5629,7 +5381,7 @@ void mainselect()
 
     case 4:
     {
-      Shop();
+      Targets();
     }
     break;
 
@@ -5647,7 +5399,7 @@ void mainselect()
 
     case 7:
     {
-      Stats();
+      Consola();
     }
     break;
   }
@@ -5755,6 +5507,7 @@ void setup()
   // ── WiFi (background attempt) ──────────────────────────────────
   if (strlen(g_wifiSSID) > 0) {
     WiFi.mode(WIFI_STA);
+    WiFi.setSleep(false);   // disable modem power-save: ps type:1 was timing out auth/assoc
     WiFi.begin(g_wifiSSID, g_wifiPass);
     // Non-blocking: just fire off the connect request; loop() checks status
     // Also request NTP config now; actual sync happens once connected.
@@ -5791,6 +5544,31 @@ void loop()
     WiFi.begin(g_wifiSSID, g_wifiPass);
   }
   g_wifiEnabled = (WiFi.status() == WL_CONNECTED);
+
+  // ── Periodic WiFi reconnect (retry in CPU gaps between LLM runs) ──
+  {
+    static unsigned long lastWifiTry = 0;
+    bool auditBusy = false;
+#if FEATURE_WIFI_AUDIT
+    auditBusy = (g_wifiAudit.mode != AUDIT_IDLE);
+#endif
+    if (!g_wifiEnabled && strlen(g_wifiSSID) > 0
+        && !auditBusy                        // don't fight the sniffer
+        && now - lastWifiTry > 6000) {
+      lastWifiTry = now;
+      WiFi.mode(WIFI_STA);
+      WiFi.setSleep(false);
+      WiFi.begin(g_wifiSSID, g_wifiPass);
+    }
+  }
+
+  // ── Flush WiFi captures to Telegram once back online ──────────────
+#if FEATURE_TELEGRAM && FEATURE_WIFI_AUDIT
+  if (g_wifiAudit.pendingFlush && g_wifiEnabled) {
+    g_tg.flushCaptures();
+    g_wifiAudit.pendingFlush = false;
+  }
+#endif
 
   // ── BLE housekeeping + handle incoming commands ───────────────────
   g_ble.tick();
@@ -5831,6 +5609,10 @@ void loop()
 
   // ── Icon auto-hide: detect visible↔hidden transitions ───────────────
   bool iconsActive = (now - g_iconsLastInteractMs < 15000UL);
+  // Icons and sidebar always show together; pin the sidebar layout width before
+  // drawing icons so the 4th column never lands under the sidebar (g_gameW could
+  // still be the hidden/expanded value from the previous cycle).
+  if (iconsActive) g_gameW = GAME_W;
   if (iconsActive && !g_iconsShown) {
     // Icons just became active again.
     // While hidden, maingif drew the full sprite (including icon-row pixels).
@@ -5876,6 +5658,14 @@ void loop()
 
   // ── LLM autonomous personality tick ──────────────────────────────
   g_llm.tick(Hun, Fat, Cle, Exp, now);
+  // A background thought just started: drop a "thinking" bubble now (drawn by
+  // this, the main thread) so the pause reads as thinking, not a freeze. The
+  // brain worker runs on core 0 and never touches the screen, so this is safe.
+  if (g_llm.consumeThinkStarted()) {
+    triggerFloatingMessage("...", now);
+    g_popupUntilMs = now + 15000;   // keep it up for the whole think
+    drawFloatingMessage(now);
+  }
   if (g_llm.responseReady) {
     g_llm.responseReady = false;
     updateTargetRoomFromText(g_llm.lastResponse);
@@ -5943,18 +5733,18 @@ void loop()
         triggerFloatingMessage("Packet monitor active", now); break;
       case TG_CMD_WIFI_DEAUTH:
         if (g_wifiAudit.apCount > g_tg.pendingApIdx) {
-          g_wifiAudit.startDeauth(g_wifiAudit.aps[g_tg.pendingApIdx].bssid);
+          g_wifiAudit.startDeauth(g_wifiAudit.aps[g_tg.pendingApIdx].bssid, nullptr, 12000);
           char msg[64];
           snprintf(msg, sizeof(msg), "Deauth: %s", g_wifiAudit.aps[g_tg.pendingApIdx].ssid);
           triggerFloatingMessage(msg, now);
         } break;
       case TG_CMD_WIFI_HANDSHAKE:
         if (g_wifiAudit.apCount > g_tg.pendingApIdx) {
-          g_wifiAudit.startHandshakeCapture(g_wifiAudit.aps[g_tg.pendingApIdx].bssid);
+          g_wifiAudit.startHandshakeCapture(g_wifiAudit.aps[g_tg.pendingApIdx].bssid, 25000);
           triggerFloatingMessage("Handshake capture...", now);
         } break;
       case TG_CMD_WIFI_PMKID:
-        g_wifiAudit.startPMKIDCapture();
+        g_wifiAudit.startPMKIDCapture(20000);
         g_auditScreenActive = true;
         triggerFloatingMessage("PMKID capture active", now); break;
       case TG_CMD_WIFI_STOP:
@@ -6063,6 +5853,7 @@ void loop()
 
 #if FEATURE_WIFI_AUDIT
   // Tick the audit engine (channel hopping, deauth bursts)
+  g_wifiAudit.autoTick(now);   // autonomous mode drives phases/targets when enabled
   g_wifiAudit.tick(now);
 
   // Redraw audit screen overlay if active
@@ -7188,10 +6979,15 @@ void drawFloatingMessage(unsigned long nowMs) {
       }
     }
 
-    // Erase old position if moved
-    if (g_bubbleDrawn && by != g_bubbleErasY) {
+    // Erase the whole previous bubble before drawing the new one. The sprite is
+    // sized to the text, so a shorter new message (e.g. "...") is narrower than
+    // the old one; clearing only on a vertical move left the wider old bubble's
+    // tail showing under the new one. Clear full width at the old position.
+    if (g_bubbleDrawn) {
       tft.resetViewport();
       tft.fillRect(0, g_bubbleErasY, SIDEBAR_X, g_bubbleErasH, TFT_BLACK);
+      if (g_iconsShown) drawIconsOnly();
+      tft.setViewport(GAME_X, GAME_Y, g_gameW, GAME_H);
     }
 
     strlcpy(s_cacheLocal, g_popupText,     sizeof(s_cacheLocal));
@@ -7400,17 +7196,17 @@ void handleBleCmdIfAny() {
     triggerFloatingMessage("Packet monitor active", now);
   } else if (strcmp(cmd, "audit_deauth") == 0) {
     if (g_wifiAudit.apCount > g_auditSelectedAP) {
-      g_wifiAudit.startDeauth(g_wifiAudit.aps[g_auditSelectedAP].bssid);
+      g_wifiAudit.startDeauth(g_wifiAudit.aps[g_auditSelectedAP].bssid, nullptr, 12000);
       char msg[64]; snprintf(msg, sizeof(msg), "Deauth: %s", g_wifiAudit.aps[g_auditSelectedAP].ssid);
       triggerFloatingMessage(msg, now);
     }
   } else if (strcmp(cmd, "audit_handshake") == 0) {
     if (g_wifiAudit.apCount > g_auditSelectedAP) {
-      g_wifiAudit.startHandshakeCapture(g_wifiAudit.aps[g_auditSelectedAP].bssid);
+      g_wifiAudit.startHandshakeCapture(g_wifiAudit.aps[g_auditSelectedAP].bssid, 25000);
       triggerFloatingMessage("Handshake capture...", now);
     }
   } else if (strcmp(cmd, "audit_pmkid") == 0) {
-    g_wifiAudit.startPMKIDCapture();
+    g_wifiAudit.startPMKIDCapture(20000);
     g_auditScreenActive = true;
     triggerFloatingMessage("PMKID capture active", now);
   } else if (strcmp(cmd, "audit_stop") == 0) {

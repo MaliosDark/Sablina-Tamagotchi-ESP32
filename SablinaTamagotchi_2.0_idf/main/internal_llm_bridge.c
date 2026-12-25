@@ -9,6 +9,10 @@
 #include "esp_log.h"
 #include "esp_system.h"
 
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "freertos/semphr.h"
+
 #include "llm.h"
 
 static const char *TAG = "INT_LLM_BRIDGE";
@@ -24,10 +28,10 @@ static char g_token_buf[384];
 static size_t g_token_len = 0;
 
 static const char *k_checkpoint_candidates[] = {
-    "/spiffs/data/stories260K.bin",
-    "/spiffs/stories260K.bin",
-    "/data/stories260K.bin",
-    "/stories260K.bin",
+    "/spiffs/data/sablina3M.bin",
+    "/spiffs/sablina3M.bin",
+    "/data/sablina3M.bin",
+    "/sablina3M.bin",
 };
 
 static const char *k_tokenizer_candidates[] = {
@@ -68,6 +72,11 @@ static void token_cb(const char *piece)
         }
     }
     g_token_buf[g_token_len] = '\0';
+
+    // Yield briefly between tokens so the core's idle task gets to run and the
+    // task watchdog is fed while a long generation holds this core (the async
+    // worker is pinned to core 0, whose idle task would otherwise starve).
+    vTaskDelay(1);
 }
 
 static void done_cb(float tokens_ps)
@@ -147,4 +156,101 @@ bool internal_llm_generate(const char *prompt, int steps, char *out, size_t out_
 
     strlcpy(out, g_token_buf, out_len);
     return true;
+}
+
+// ───────────────────────────────────────────────────────────────────────
+//  Async generation — a single worker task pinned to core 0.
+//  The matmul helper (llm.c) is pinned to core 1, so one generation uses
+//  core 0 (orchestrator) + core 1 (row helper) = true dual-core, while the
+//  Arduino loop (core 1, low priority) only yields during matmul bursts
+//  instead of freezing for the whole sentence.
+// ───────────────────────────────────────────────────────────────────────
+#define GEN_WORKER_STACK 16384
+
+static TaskHandle_t     g_gen_task       = NULL;
+static SemaphoreHandle_t g_gen_start_sem = NULL;
+static volatile bool    g_gen_busy       = false;
+static volatile bool    g_gen_has_result = false;
+static char             g_gen_prompt[220];
+static int              g_gen_steps      = 24;
+static char             g_gen_result[256];
+
+static void gen_worker(void *arg)
+{
+    (void)arg;
+    // Dual-core generation (orchestrator here on core 0 + row helper on core 1)
+    // for the shortest possible think time. The UI can't stay fully smooth
+    // during a thought anyway (shared PSRAM bus), so we keep it fast and show a
+    // "thinking" bubble on the UI side instead.
+    g_matmul_single_core = false;
+
+    for (;;) {
+        xSemaphoreTake(g_gen_start_sem, portMAX_DELAY);
+
+        g_token_len   = 0;
+        g_token_buf[0] = '\0';
+
+        generate_with_callbacks(&g_transformer,
+                                &g_tokenizer,
+                                &g_sampler,
+                                g_gen_prompt,
+                                g_gen_steps,
+                                done_cb,
+                                token_cb);
+
+        size_t end = g_token_len;
+        while (end > 0 && isspace((unsigned char)g_token_buf[end - 1])) {
+            end--;
+        }
+        g_token_buf[end] = '\0';
+
+        strlcpy(g_gen_result, g_token_buf, sizeof(g_gen_result));
+        g_gen_has_result = true;
+        g_gen_busy       = false;
+    }
+}
+
+bool internal_llm_is_busy(void)
+{
+    return g_gen_busy;
+}
+
+bool internal_llm_generate_async_start(const char *prompt, int steps)
+{
+    if (!g_ready || !prompt || g_gen_busy) {
+        return false;
+    }
+    if (steps <= 0) {
+        steps = 24;
+    }
+
+    if (!g_gen_task) {
+        g_gen_start_sem = xSemaphoreCreateBinary();
+        if (!g_gen_start_sem) {
+            return false;
+        }
+        // Core 0: keeps the orchestrator off the Arduino loop's core (1).
+        if (xTaskCreatePinnedToCore(gen_worker, "llm_gen", GEN_WORKER_STACK,
+                                    NULL, 4, &g_gen_task, 0) != pdPASS) {
+            g_gen_task = NULL;
+            return false;
+        }
+    }
+
+    strlcpy(g_gen_prompt, prompt, sizeof(g_gen_prompt));
+    g_gen_steps      = steps;
+    g_gen_has_result = false;
+    g_gen_busy       = true;
+    xSemaphoreGive(g_gen_start_sem);
+    return true;
+}
+
+bool internal_llm_generate_poll(char *out, size_t out_len)
+{
+    if (!g_gen_has_result || !out || out_len == 0) {
+        return false;
+    }
+    g_gen_has_result = false;
+    strlcpy(out, g_gen_result, out_len);
+    return (out[0] != '\0');
 }

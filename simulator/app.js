@@ -2147,7 +2147,7 @@ function updateLocalThought(nowMs) {
   if (nowMs - state.engine.lastLocalThoughtMs < 6000) return;
   state.engine.lastLocalThoughtMs = nowMs;
 
-  // TinyLLM simulator, mimics stories260K.bin narrative style
+  // TinyLLM simulator, mimics sablina3M.bin narrative style
   let thought = "";
   let navScreen = null;
   let navDuration = 5000;

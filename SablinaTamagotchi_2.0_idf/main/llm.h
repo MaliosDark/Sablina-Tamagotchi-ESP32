@@ -18,6 +18,23 @@
 
 typedef float v4sf __attribute__((aligned(16)));
 
+#include <stdint.h>
+#include <stdbool.h>
+// group size used for Q8_0 quantization (read from the v2 checkpoint; 64 by default)
+extern int GS;
+
+// When true, matmul() runs entirely on the calling core instead of handing half
+// the rows to the core-1 helper. The UI brain sets this so a background thought
+// never steals core 1 (where the Arduino loop/animation runs); generation is a
+// bit slower but the UI stays smooth. Default false (dual-core).
+extern volatile bool g_matmul_single_core;
+
+// a quantized tensor: int8 values + one fp32 scale per group of GS values
+typedef struct {
+    int8_t* q;   // quantized values
+    float*  s;   // scaling factors (one per group)
+} QuantizedTensor;
+
 typedef struct {
     float prob;
     int index;
@@ -56,24 +73,24 @@ typedef struct {
 } Config;
 
 typedef struct {
-    // token embedding table
-    v4sf* token_embedding_table;    // (vocab_size, dim)
-    // weights for rmsnorms
+    // token embedding table, quantized (vocab_size, dim)
+    QuantizedTensor* q_tokens;
+    // weights for rmsnorms (kept in fp32)
     v4sf* rms_att_weight; // (layer, dim) rmsnorm weights
     v4sf* rms_ffn_weight; // (layer, dim)
-    // weights for matmuls. note dim == n_heads * head_size
-    v4sf* wq; // (layer, dim, n_heads * head_size)
-    v4sf* wk; // (layer, dim, n_kv_heads * head_size)
-    v4sf* wv; // (layer, dim, n_kv_heads * head_size)
-    v4sf* wo; // (layer, n_heads * head_size, dim)
-    // weights for ffn
-    v4sf* w1; // (layer, hidden_dim, dim)
-    v4sf* w2; // (layer, dim, hidden_dim)
-    v4sf* w3; // (layer, hidden_dim, dim)
-    // final rmsnorm
+    // weights for matmuls, quantized. note dim == n_heads * head_size
+    QuantizedTensor* wq; // (layer, dim, n_heads * head_size)
+    QuantizedTensor* wk; // (layer, dim, n_kv_heads * head_size)
+    QuantizedTensor* wv; // (layer, dim, n_kv_heads * head_size)
+    QuantizedTensor* wo; // (layer, n_heads * head_size, dim)
+    // weights for ffn, quantized
+    QuantizedTensor* w1; // (layer, hidden_dim, dim)
+    QuantizedTensor* w2; // (layer, dim, hidden_dim)
+    QuantizedTensor* w3; // (layer, hidden_dim, dim)
+    // final rmsnorm (fp32)
     v4sf* rms_final_weight; // (dim,)
     // (optional) classifier weights for the logits, on the last layer
-    v4sf* wcls;
+    QuantizedTensor* wcls;
 } TransformerWeights;
 
 typedef struct {
@@ -83,6 +100,8 @@ typedef struct {
     v4sf *xb2; // an additional buffer just for convenience (dim,)
     v4sf *hb; // buffer for hidden dimension in the ffn (hidden_dim,)
     v4sf *hb2; // buffer for hidden dimension in the ffn (hidden_dim,)
+    QuantizedTensor xq; // quantized x (dim,)
+    QuantizedTensor hq; // quantized hb (hidden_dim,)
     v4sf *q; // query (dim,)
     v4sf *k; // key (dim,)
     v4sf *v; // value (dim,)

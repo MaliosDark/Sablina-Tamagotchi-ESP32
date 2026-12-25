@@ -35,12 +35,11 @@
 typedef struct
 {
     v4sf *xout;
-    v4sf *x;
-    v4sf *w;
-    int start;
-    int end;
-    int n;
-    int d;
+    QuantizedTensor *x; // quantized input activation (int8 + fp32 scales)
+    QuantizedTensor *w; // quantized weight matrix
+    int start;          // first output row this core computes
+    int end;            // one past last output row
+    int n;              // input dimension
     int task_num;
 } MatMulTaskParams;
 
@@ -65,6 +64,62 @@ EventGroupHandle_t xEventGroup;
 EventGroupHandle_t ForwardEventGroup;
 
 static const char *TAG = "LLM";
+
+// group size for Q8_0 quantization; overwritten from the v2 checkpoint header
+int GS = 64;
+
+// ----------------------------------------------------------------------------
+// Quantization helpers (Q8_0): symmetric int8 with one fp32 scale per GS values
+
+void dequantize(QuantizedTensor *qx, float *x, int n)
+{
+    for (int i = 0; i < n; i++)
+    {
+        x[i] = qx->q[i] * qx->s[i / GS];
+    }
+}
+
+void quantize(QuantizedTensor *qx, float *x, int n)
+{
+    int num_groups = n / GS;
+    float Q_MAX = 127.0f;
+    for (int group = 0; group < num_groups; group++)
+    {
+        // find the max absolute value in the current group
+        float wmax = 0.0f;
+        for (int i = 0; i < GS; i++)
+        {
+            float val = fabsf(x[group * GS + i]);
+            if (val > wmax) wmax = val;
+        }
+        float scale = wmax / Q_MAX;
+        qx->s[group] = scale;
+        for (int i = 0; i < GS; i++)
+        {
+            float quant_value = (scale != 0.0f) ? (x[group * GS + i] / scale) : 0.0f;
+            int8_t quantized = (int8_t)roundf(quant_value);
+            qx->q[group * GS + i] = quantized;
+        }
+    }
+}
+
+// carve n QuantizedTensors (each of size_each int8 values) out of the mapped file buffer
+QuantizedTensor *init_quantized_tensors(void **ptr, int n, int size_each)
+{
+    void *p = *ptr;
+    QuantizedTensor *res = malloc(n * sizeof(QuantizedTensor));
+    for (int i = 0; i < n; i++)
+    {
+        // map the int8 quantized values
+        res[i].q = (int8_t *)p;
+        p = (int8_t *)p + size_each;
+        // map the fp32 scale factors (one per group)
+        res[i].s = (float *)p;
+        p = (float *)p + size_each / GS;
+    }
+    *ptr = p;
+    return res;
+}
 TaskHandle_t handle_forward_task = NULL;
 TaskHandle_t matmul_task_2 = NULL;
 
@@ -113,9 +168,15 @@ void malloc_run_state(RunState *s, Config *p)
     ESP_LOGI(TAG, "value_cache=%p", s->value_cache);
     s->att = heap_caps_calloc(p->n_heads * p->seq_len, sizeof(v4sf), MALLOC_CAP_SPIRAM);
     s->logits = heap_caps_calloc(p->vocab_size, sizeof(v4sf), MALLOC_CAP_SPIRAM);
+    // quantized activation buffers (int8 values + fp32 scale per group of GS)
+    s->xq.q = heap_caps_calloc(p->dim, sizeof(int8_t), MALLOC_CAP_SPIRAM);
+    s->xq.s = heap_caps_calloc(p->dim / GS, sizeof(float), MALLOC_CAP_SPIRAM);
+    s->hq.q = heap_caps_calloc(p->hidden_dim, sizeof(int8_t), MALLOC_CAP_SPIRAM);
+    s->hq.s = heap_caps_calloc(p->hidden_dim / GS, sizeof(float), MALLOC_CAP_SPIRAM);
     ESP_LOGI(TAG, "SPIRAM free after alloc: %u", (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
     // ensure all mallocs went fine
-    if (!s->x || !s->xb || !s->xb2 || !s->hb || !s->hb2 || !s->q || !s->key_cache || !s->value_cache || !s->att || !s->logits)
+    if (!s->x || !s->xb || !s->xb2 || !s->hb || !s->hb2 || !s->q || !s->key_cache || !s->value_cache || !s->att || !s->logits
+        || !s->xq.q || !s->xq.s || !s->hq.q || !s->hq.s)
     {
         fprintf(stderr, "malloc failed!\n");
         exit(EXIT_FAILURE);
@@ -134,38 +195,40 @@ void free_run_state(RunState *s)
     free(s->logits);
     free(s->key_cache);
     free(s->value_cache);
+    free(s->xq.q);
+    free(s->xq.s);
+    free(s->hq.q);
+    free(s->hq.s);
 }
 
-void memory_map_weights(TransformerWeights *w, Config *p, v4sf *ptr, int shared_weights)
+// Map the Q8_0 (v2) weights out of the file buffer. Order must match export.py version2_export:
+// fp32 norms first (att per layer, ffn per layer, final), then quantized tensors
+// (q_tokens, wq, wk, wv, wo, w1, w2, w3, [wcls if not shared]).
+void memory_map_weights(TransformerWeights *w, Config *p, void *ptr, uint8_t shared_classifier)
 {
     int head_size = p->dim / p->n_heads;
-    // make sure the multiplications below are done in 64bit to fit the parameter counts of 13B+ models
     unsigned long long n_layers = p->n_layers;
-    w->token_embedding_table = ptr;
-    ptr += p->vocab_size * p->dim;
-    w->rms_att_weight = ptr;
-    ptr += n_layers * p->dim;
-    w->wq = ptr;
-    ptr += n_layers * p->dim * (p->n_heads * head_size);
-    w->wk = ptr;
-    ptr += n_layers * p->dim * (p->n_kv_heads * head_size);
-    w->wv = ptr;
-    ptr += n_layers * p->dim * (p->n_kv_heads * head_size);
-    w->wo = ptr;
-    ptr += n_layers * (p->n_heads * head_size) * p->dim;
-    w->rms_ffn_weight = ptr;
-    ptr += n_layers * p->dim;
-    w->w1 = ptr;
-    ptr += n_layers * p->dim * p->hidden_dim;
-    w->w2 = ptr;
-    ptr += n_layers * p->hidden_dim * p->dim;
-    w->w3 = ptr;
-    ptr += n_layers * p->dim * p->hidden_dim;
-    w->rms_final_weight = ptr;
-    ptr += p->dim;
-    ptr += p->seq_len * head_size / 2; // skip what used to be freq_cis_real (for RoPE)
-    ptr += p->seq_len * head_size / 2; // skip what used to be freq_cis_imag (for RoPE)
-    w->wcls = shared_weights ? w->token_embedding_table : ptr;
+
+    // fp32 norm weights
+    float *fptr = (float *)ptr;
+    w->rms_att_weight = fptr;
+    fptr += n_layers * p->dim;
+    w->rms_ffn_weight = fptr;
+    fptr += n_layers * p->dim;
+    w->rms_final_weight = fptr;
+    fptr += p->dim;
+
+    // now the quantized tensors
+    void *qptr = (void *)fptr;
+    w->q_tokens = init_quantized_tensors(&qptr, 1, p->vocab_size * p->dim);
+    w->wq = init_quantized_tensors(&qptr, n_layers, p->dim * (p->n_heads * head_size));
+    w->wk = init_quantized_tensors(&qptr, n_layers, p->dim * (p->n_kv_heads * head_size));
+    w->wv = init_quantized_tensors(&qptr, n_layers, p->dim * (p->n_kv_heads * head_size));
+    w->wo = init_quantized_tensors(&qptr, n_layers, (p->n_heads * head_size) * p->dim);
+    w->w1 = init_quantized_tensors(&qptr, n_layers, p->dim * p->hidden_dim);
+    w->w2 = init_quantized_tensors(&qptr, n_layers, p->hidden_dim * p->dim);
+    w->w3 = init_quantized_tensors(&qptr, n_layers, p->dim * p->hidden_dim);
+    w->wcls = shared_classifier ? w->q_tokens : init_quantized_tensors(&qptr, 1, p->dim * p->vocab_size);
 }
 
 void read_checkpoint(char *checkpoint, Config *config, TransformerWeights *weights,
@@ -177,26 +240,28 @@ void read_checkpoint(char *checkpoint, Config *config, TransformerWeights *weigh
         ESP_LOGE(TAG, "Couldn't open file %s", checkpoint);
         exit(EXIT_FAILURE);
     }
-    // read in the config header — detect v2 format (magic 0x616B3432 = "ak42")
-    int weights_offset = (int)sizeof(Config); // v1: weights immediately after Config
+    // read the v2 (Q8_0) header: magic "ak42" + version 2 + Config + shared byte + group_size,
+    // all inside a 256-byte header.
+    int weights_offset = 256;
     uint32_t magic_num;
     if (fread(&magic_num, sizeof(uint32_t), 1, file) != 1) { exit(EXIT_FAILURE); }
-    if (magic_num == 0x616B3432u) {
-        // v2 format: 4-byte magic + 4-byte version + 28-byte Config + padding → 256-byte header
-        int version;
-        if (fread(&version, sizeof(int), 1, file) != 1) { exit(EXIT_FAILURE); }
-        if (fread(config, sizeof(Config), 1, file) != 1) { exit(EXIT_FAILURE); }
-        weights_offset = 256; // weights start at byte 256
-        ESP_LOGI(TAG, "Model format: v2 (version=%d)", version);
-    } else {
-        // v1 format: magic_num is actually the first field (dim) of Config
-        fseek(file, 0, SEEK_SET);
-        if (fread(config, sizeof(Config), 1, file) != 1) { exit(EXIT_FAILURE); }
-        ESP_LOGI(TAG, "Model format: v1");
+    if (magic_num != 0x616B3432u) {
+        ESP_LOGE(TAG, "Bad magic 0x%08x (need ak42 v2 int8 model)", (unsigned)magic_num);
+        exit(EXIT_FAILURE);
     }
-    // negative vocab size is hacky way of signaling unshared weights. bit yikes.
-    int shared_weights = config->vocab_size > 0 ? 1 : 0;
-    config->vocab_size = abs(config->vocab_size);
+    int version;
+    if (fread(&version, sizeof(int), 1, file) != 1) { exit(EXIT_FAILURE); }
+    if (version != 2) {
+        ESP_LOGE(TAG, "Bad version %d (need v2 int8)", version);
+        exit(EXIT_FAILURE);
+    }
+    if (fread(config, sizeof(Config), 1, file) != 1) { exit(EXIT_FAILURE); }
+    uint8_t shared_classifier;
+    if (fread(&shared_classifier, sizeof(uint8_t), 1, file) != 1) { exit(EXIT_FAILURE); }
+    int group_size;
+    if (fread(&group_size, sizeof(int), 1, file) != 1) { exit(EXIT_FAILURE); }
+    GS = group_size; // set global group size for quantize/matmul
+    ESP_LOGI(TAG, "Model format: v2 int8, group_size=%d, shared_classifier=%d", GS, (int)shared_classifier);
     ESP_LOGI(TAG, "Config: dim=%d hidden=%d layers=%d heads=%d kv_heads=%d vocab=%d seq=%d",
              config->dim, config->hidden_dim, config->n_layers, config->n_heads,
              config->n_kv_heads, config->vocab_size, config->seq_len);
@@ -228,8 +293,8 @@ void read_checkpoint(char *checkpoint, Config *config, TransformerWeights *weigh
 
     ESP_LOGI(TAG, "Successfully read LLM into memory");
     ESP_LOGI(TAG, "Free ram available: %lu", esp_get_free_heap_size());
-    v4sf *weights_ptr = (v4sf *)((char *)*data + weights_offset);
-    memory_map_weights(weights, config, weights_ptr, shared_weights);
+    void *weights_ptr = (void *)((char *)*data + weights_offset);
+    memory_map_weights(weights, config, weights_ptr, shared_classifier);
     ESP_LOGI(TAG, "Successfully read checkpoint");
 }
 
@@ -319,26 +384,38 @@ void softmax(v4sf *x, int size)
     }
 }
 
+// Q8_0 int8 matmul over a row range [start,end): W (d,n) @ x (n,) -> xout rows.
+// Read-only on x and w; each core writes a disjoint slice of xout, so it is
+// safe to run two of these on different cores at once.
+static void matmul_range(v4sf *xout, QuantizedTensor *x, QuantizedTensor *w, int n, int start, int end)
+{
+    int gs = GS;
+    for (int i = start; i < end; i++)
+    {
+        float val = 0.0f;
+        int in = i * n;
+        for (int j = 0; j <= n - gs; j += gs)
+        {
+            int32_t ival = 0;
+            for (int k = 0; k < gs; k++)
+            {
+                ival += ((int32_t)x->q[j + k]) * ((int32_t)w->q[in + j + k]);
+            }
+            val += ((float)ival) * w->s[(in + j) / gs] * x->s[j / gs];
+        }
+        xout[i] = val;
+    }
+}
+
+// Core-1 worker: computes its row slice of a matmul, then rendezvous with core 0.
 void matmul_task(void *params)
 {
-    const TickType_t xDelay = 1 / portTICK_PERIOD_MS;
     MatMulTaskParams *p = (MatMulTaskParams *)params;
-    TaskHandle_t current_task = xTaskGetCurrentTaskHandle();
-    char *tName = pcTaskGetName(current_task);
-    // ESP_LOGI(TAG, "Created Task %s", tName);
     for (;;)
     {
         if (xSemaphoreTake(semaDataReady, portMAX_DELAY) == pdTRUE)
         {
-            //   ESP_LOGI(TAG, "Started Task %s", tName);
-            for (int i = p->start; i < p->end; i++)
-            {
-                v4sf val = 0.0f;
-                v4sf *row = &p->w[i * p->n]; // Pointer to the start of the current row in matrix w
-                dsps_dotprod_f32_aes3(row, p->x, &val, p->n);
-                p->xout[i] = val;
-            }
-            //    ESP_LOGI(TAG, "Completed task %s", tName);
+            matmul_range(p->xout, p->x, p->w, p->n, p->start, p->end);
             xSemaphoreGive(semaDataReady);
             xEventGroupSync(xEventGroup, p->task_num, ALL_SYNC_BITS, portMAX_DELAY);
         }
@@ -407,31 +484,37 @@ void forward_task(void *params)
     }
 }
 
-void matmul(v4sf *xout, v4sf *x, v4sf *w, int n, int d)
+// W (d,n) @ x (n,) -> xout (d,)  — both inputs are Q8_0 quantized.
+// Dual-core: core 1 computes rows [0,half), core 0 computes rows [half,d),
+// then the two rendezvous on xEventGroup. For tiny matmuls the handoff cost
+// is not worth it, so run those single-core on the calling core.
+volatile bool g_matmul_single_core = false;
+
+void matmul(v4sf *xout, QuantizedTensor *x, QuantizedTensor *w, int n, int d)
 {
-
-    // d is the number of rows
-    // n is the number of columns
-    // d X n
-    *matmul_params = (MatMulTaskParams){xout, x, w, d / 2, d, n, d, TASK_1_BIT};
-    xSemaphoreGive(semaDataReady);
-    for (int i = 0; i < d / 2; i++)
+    int half = d / 2;
+    if (g_matmul_single_core || half < 8)
     {
-        v4sf val = 0.0f;
-        v4sf *row = &w[i * n]; // Pointer to the start of the current row in matrix w
-        dsps_dotprod_f32_aes3(row, x, &val, n);
-        xout[i] = val;
+        matmul_range(xout, x, w, n, 0, d);
+        return;
     }
-    if (xSemaphoreTake(semaDataReady, portMAX_DELAY) == pdTRUE)
-    {
-        xEventGroupSync(xEventGroup,
-                        TASK_0_BIT,
-                        ALL_SYNC_BITS,
-                        portMAX_DELAY);
-
-        xEventGroupClearBits(xEventGroup, ALL_SYNC_BITS);
-    }
-    //   ESP_LOGI(TAG, "Completed MatMul tasks");
+    // hand the lower half to core 1
+    *matmul_params = (MatMulTaskParams){
+        .xout = xout,
+        .x = x,
+        .w = w,
+        .n = n,
+        .start = 0,
+        .end = half,
+        .task_num = TASK_0_BIT,
+    };
+    xSemaphoreGive(semaDataReady); // wake core-1 worker
+    // core 0 computes the upper half in parallel
+    matmul_range(xout, x, w, n, half, d);
+    // wait for core 1 to finish, then both tasks rendezvous
+    xSemaphoreTake(semaDataReady, portMAX_DELAY);
+    xEventGroupSync(xEventGroup, TASK_1_BIT, ALL_SYNC_BITS, portMAX_DELAY);
+    xEventGroupClearBits(xEventGroup, ALL_SYNC_BITS);
 }
 
 v4sf *forward(Transformer *transformer, int token, int pos)
@@ -449,10 +532,15 @@ v4sf *forward(Transformer *transformer, int token, int pos)
     int hidden_dim = p->hidden_dim;
     int head_size = dim / p->n_heads;
 
-    // copy the token embedding into x
-    v4sf *content_row = w->token_embedding_table + token * dim;
-    ESP_LOGD(TAG, "Content row: %f", *content_row);
-    memcpy(x, content_row, dim * sizeof(*x));
+    // copy the token embedding into x (dequantize the single row from q_tokens)
+    {
+        QuantizedTensor *qt = w->q_tokens;
+        for (int i = 0; i < dim; i++)
+        {
+            int idx = token * dim + i;
+            x[i] = qt->q[idx] * qt->s[idx / GS];
+        }
+    }
 
     // forward all the layers
     for (unsigned long long l = 0; l < p->n_layers; l++)
@@ -466,10 +554,11 @@ v4sf *forward(Transformer *transformer, int token, int pos)
         s->k = s->key_cache + loff + pos * kv_dim;
         s->v = s->value_cache + loff + pos * kv_dim;
 
-        // qkv matmuls for this position
-        matmul(s->q, s->xb, w->wq + l * dim * dim, dim, dim);
-        matmul(s->k, s->xb, w->wk + l * dim * kv_dim, dim, kv_dim);
-        matmul(s->v, s->xb, w->wv + l * dim * kv_dim, dim, kv_dim);
+        // qkv matmuls for this position (quantize the input activation first)
+        quantize(&s->xq, s->xb, dim);
+        matmul(s->q, &s->xq, &w->wq[l], dim, dim);
+        matmul(s->k, &s->xq, &w->wk[l], dim, kv_dim);
+        matmul(s->v, &s->xq, &w->wv[l], dim, kv_dim);
 
         // RoPE relative positional encoding: complex-valued rotate q and k in each head
         for (int i = 0; i < dim; i += 2)
@@ -562,7 +651,8 @@ v4sf *forward(Transformer *transformer, int token, int pos)
             xEventGroupClearBits(ForwardEventGroup, ALL_FORWARD_TASKS);
 
             // final matmul to get the output of the attention
-            matmul(s->xb2, s->xb, w->wo + l * dim * dim, dim, dim);
+            quantize(&s->xq, s->xb, dim);
+            matmul(s->xb2, &s->xq, &w->wo[l], dim, dim);
 
             // residual connection back into x
             for (int i = 0; i < dim; i++)
@@ -575,8 +665,9 @@ v4sf *forward(Transformer *transformer, int token, int pos)
 
             // Now for FFN in PyTorch we have: self.w2(F.silu(self.w1(x)) * self.w3(x))
             // first calculate self.w1(x) and self.w3(x)
-            matmul(s->hb, s->xb, w->w1 + l * dim * hidden_dim, dim, hidden_dim);
-            matmul(s->hb2, s->xb, w->w3 + l * dim * hidden_dim, dim, hidden_dim);
+            quantize(&s->xq, s->xb, dim);
+            matmul(s->hb, &s->xq, &w->w1[l], dim, hidden_dim);
+            matmul(s->hb2, &s->xq, &w->w3[l], dim, hidden_dim);
 
             // SwiGLU non-linearity
             for (int i = 0; i < hidden_dim; i++)
@@ -589,8 +680,9 @@ v4sf *forward(Transformer *transformer, int token, int pos)
                 s->hb[i] = val;
             }
 
-            // final matmul to get the output of the ffn
-            matmul(s->xb, s->hb, w->w2 + l * dim * hidden_dim, hidden_dim, dim);
+            // final matmul to get the output of the ffn (quantize hidden activation)
+            quantize(&s->hq, s->hb, hidden_dim);
+            matmul(s->xb, &s->hq, &w->w2[l], hidden_dim, dim);
 
             // residual connection
             for (int i = 0; i < dim; i++)
@@ -603,8 +695,9 @@ v4sf *forward(Transformer *transformer, int token, int pos)
     // final rmsnorm
     rmsnorm(x, x, w->rms_final_weight, dim);
 
-    // classifier into logits
-    matmul(s->logits, x, w->wcls, p->dim, p->vocab_size);
+    // classifier into logits (quantize final activation)
+    quantize(&s->xq, x, dim);
+    matmul(s->logits, &s->xq, w->wcls, p->dim, p->vocab_size);
     return s->logits;
 }
 

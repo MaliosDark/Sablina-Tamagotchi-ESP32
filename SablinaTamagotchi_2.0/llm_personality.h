@@ -69,6 +69,9 @@ public:
     // Update mood from stats (always runs, offline)
     currentMood = _computeMood(hun, fat, cle, exp);
 
+    // Pick up any finished async internal thought every tick (non-blocking).
+    _serviceInternalThought();
+
     const bool onlineReady = (!_forceOffline) && _llmEnabled && WiFi.status() == WL_CONNECTED;
 
     // Online path: query remote/OpenAI-compatible model.
@@ -135,6 +138,14 @@ public:
 
   bool isOnline() { return (!_forceOffline) && _llmEnabled && WiFi.status() == WL_CONNECTED; }
   bool isForceOffline() const { return _forceOffline; }
+
+  // True (once) right after a background thought has started, so the UI can put
+  // up a "thinking" bubble before the shared memory bus gets busy.
+  bool consumeThinkStarted() {
+    if (_thinkStartedLatch) { _thinkStartedLatch = false; return true; }
+    return false;
+  }
+  bool isThinking() const { return _intThinking; }
 
   void setForceOffline(bool enabled) {
     _forceOffline = enabled;
@@ -398,6 +409,9 @@ private:
   bool  _llmEnabled   = false;
   bool  _forceOffline = false;
   bool  _internalReady = false;
+  bool  _intThinking   = false;   // async internal generation in flight
+  bool  _thinkStartedLatch = false; // set once when a thought just kicked off
+  unsigned long _intStartMs = 0;  // when the current async thought started
   unsigned long _lastLlmCall = 0;
   unsigned long _lastOfflineThought = 0;
 
@@ -646,10 +660,17 @@ private:
     }
   }
 
+  // Kick off an internal thought on the single async brain (core-0 worker).
+  // Returns true if a generation is now running (or was already running) so the
+  // caller skips the canned fallback; false only if the engine is unavailable.
   bool _tryInternalThought(const char* event, int hun, int fat, int cle, int exp) {
 #if SABLINA_INTERNAL_LLM_BRIDGE
     if (!_internalReady && !internal_llm_is_ready()) {
       return false;
+    }
+    // Already thinking → let it finish; don't stack a second generation.
+    if (_intThinking || internal_llm_is_busy()) {
+      return true;
     }
 
     char prompt[220];
@@ -668,15 +689,38 @@ private:
         hun, fat, cle, exp);
     }
 
-    char out[256];
-    if (internal_llm_generate(prompt, 24, out, sizeof(out)) && out[0]) {
-      _normalizeResponseText(out, lastResponse, sizeof(lastResponse));
-      _rememberOfflineLine(lastResponse);
-      responseReady = true;
+    if (internal_llm_generate_async_start(prompt, 24)) {
+      _intThinking = true;
+      _thinkStartedLatch = true;   // tell the UI to show a "thinking" bubble
+      _intStartMs  = millis();
       return true;
     }
 #endif
     return false;
+  }
+
+  // Non-blocking: collect a finished async thought. Call every tick().
+  void _serviceInternalThought() {
+#if SABLINA_INTERNAL_LLM_BRIDGE
+    if (!_intThinking) {
+      return;
+    }
+    char out[256];
+    if (internal_llm_generate_poll(out, sizeof(out))) {
+      _intThinking = false;
+      if (out[0]) {
+        _normalizeResponseText(out, lastResponse, sizeof(lastResponse));
+        _rememberOfflineLine(lastResponse);
+        responseReady = true;
+      }
+      return;
+    }
+    // Safety: if the worker somehow never delivers, release the latch so she
+    // can think again instead of going silent forever.
+    if (millis() - _intStartMs > 20000UL && !internal_llm_is_busy()) {
+      _intThinking = false;
+    }
+#endif
   }
 
   // ── WiFi LLM call (blocking, call from non-UI task or accept lag) ─

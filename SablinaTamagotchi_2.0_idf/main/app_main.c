@@ -35,7 +35,7 @@ static const char *TAG = "SABLINA_AGENT";
 #endif
 
 #ifndef CONFIG_SABLINA_LLM_SUPER_SMALL_CHECKPOINT
-#define CONFIG_SABLINA_LLM_SUPER_SMALL_CHECKPOINT "/data/stories260K.bin"
+#define CONFIG_SABLINA_LLM_SUPER_SMALL_CHECKPOINT "/data/sablina3M.bin"
 #endif
 
 #ifndef CONFIG_SABLINA_LLM_SUPER_SMALL_TOKENIZER
@@ -781,8 +781,14 @@ void app_main(void)
         gpio_set_level(VIBRO_GPIO, 0);
     }
 
-    // Single ReAct agent task (replaces the old llm_task + room_task pair)
-    xTaskCreate(agent_task, "agent_task", 20480, NULL, 5, NULL);
+    // Unified single brain (25 dic): the ReAct agent_task is disabled. It ran a
+    // second transformer + generation loop that competed for CPU and clobbered
+    // the shared matmul helper state used by the Arduino-side bridge brain
+    // (internal_llm_bridge). The one live brain is now the bridge, driven from
+    // the .ino on the real game stats and generating async on core 0. Keeping
+    // the function in place so this is a one-line revert if ever needed.
+    // xTaskCreate(agent_task, "agent_task", 20480, NULL, 5, NULL);
+    (void)agent_task;  // silence unused-function warning
 
     // Main loop: incoming BLE messages + sound/haptic
     while (1) {

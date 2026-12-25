@@ -22,7 +22,7 @@ endchoice
 
 config SABLINA_LLM_SUPER_SMALL_CHECKPOINT
     string "super_small checkpoint path"
-    default "/data/stories260K.bin"
+    default "/data/sablina3M.bin"
 
 config SABLINA_LLM_SUPER_SMALL_TOKENIZER
     string "super_small tokenizer path"

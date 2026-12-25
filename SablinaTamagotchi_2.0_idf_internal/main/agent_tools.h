@@ -2,7 +2,7 @@
 //
 // Pattern:  OBSERVE → THINK (LLM flavor text) → DECIDE (deterministic) → ACT
 //
-// The LLM (stories260K) generates a short "thought" that gives the action
+// The LLM (sablina3M) generates a short "thought" that gives the action
 // personality; the actual tool is chosen by agent_decide_tool() based on
 // hard state thresholds.  This keeps decisions reliable while the LLM
 // provides charm.

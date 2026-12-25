@@ -110,7 +110,7 @@ The following versions/configurations were validated on real hardware during the
 | Flash / PSRAM | 16MB flash / 8MB PSRAM | Detected at boot |
 | Stable firmware profile | `SablinaTamagotchi_2.0_idf` | UI stable + local LLM active |
 | Internal sandbox profile | `SablinaTamagotchi_2.0_idf_internal` | Native internal LLM test profile |
-| Local LLM assets | `stories260K.bin` + `tok512.bin` | Loaded from SPIFFS (`/spiffs/...`) |
+| Local LLM assets | `sablina3M.bin` + `tok512.bin` | Loaded from SPIFFS (`/spiffs/...`) |
 | Flash port | `/dev/ttyACM0` | Verified for build+flash cycles |
 
 ---
@@ -1066,7 +1066,7 @@ Sablina_Tamagotchi_ESP32/
 │   └── *.h                          # Sprite data (65 bitmap arrays)
 │
 ├── SablinaTamagotchi_2.0_idf/        # ESP-IDF variant,on-device LLM + ReAct Agent
-│   ├── data/                        # Model binaries (stories260K.bin, tok512.bin)
+│   ├── data/                        # Model binaries (sablina3M.bin, tok512.bin)
 │   ├── main/
 │   │   ├── app_main.c               # Full ReAct agent_task() + all tool implementations
 │   │   ├── agent_tools.h            # Tool enum, agent_state_t, tool_result_t, selector
@@ -1225,7 +1225,7 @@ idf.py set-target esp32s3
 idf.py build flash monitor
 ```
 
-Model files: `data/stories260K.bin`, `data/tok512.bin`
+Model files: `data/sablina3M.bin`, `data/tok512.bin`
 
 ---
 
