@@ -126,7 +126,7 @@ The project includes three firmware variants and a full browser-based simulator:
 | Variant | Description |
 |---------|-------------|
 | **v2.0**, `SablinaTamagotchi_2.0/` | Enhanced firmware with WiFi audit, BLE, LLM personality, audio, haptics |
-| **v2.0 IDF**, `SablinaTamagotchi_2.0_idf/` | ESP-IDF variant with Sablina's own 3M on-device LLM inference |
+| **v2.0 IDF**, `SablinaTamagotchi_2.0_idf/` | ESP-IDF variant with Sablina's own 0.8M on-device LLM inference |
 | **Simulator**, `simulator/` | Browser-based simulator with full feature parity including WiFi audit simulation |
 
 ### Sablina vs Pwnagotchi
@@ -275,7 +275,7 @@ hashcat -m 22000 capture.hc22000 wordlist.txt -r rules/best64.rule
 
 ## 🤖 ReAct Hybrid Agent
 
-The ESP-IDF branch (`SablinaTamagotchi_2.0_idf/`) runs a full **Observe → Think → Decide → Act** agent loop entirely on the ESP32-S3, with no cloud dependency. The on-device **Sablina 3M** LLM (a small model trained on her own corpus, see [Model](#model-sablina-3m)) generates short personality-flavored thoughts; the actual tool choice is made by a deterministic priority selector, which keeps decisions reliable within the small model's limited reasoning capacity.
+The ESP-IDF branch (`SablinaTamagotchi_2.0_idf/`) runs a full **Observe → Think → Decide → Act** agent loop entirely on the ESP32-S3, with no cloud dependency. The on-device **Sablina 0.8M** LLM (a small model trained on her own corpus, see [Model](#model-sablina-08m)) generates short personality-flavored thoughts; the actual tool choice is made by a deterministic priority selector, which keeps decisions reliable within the small model's limited reasoning capacity.
 
 ### Agent Loop
 
@@ -283,7 +283,7 @@ The ESP-IDF branch (`SablinaTamagotchi_2.0_idf/`) runs a full **Observe → Thin
 flowchart TD
     OBS(["🔍 OBSERVE<br/>Read needs · WiFi · BLE · coins · uptime"])
     DEC(["🧭 DECIDE<br/>Deterministic priority selector"])
-    THK(["🧠 THINK<br/>Sablina 3M LLM · 32 tokens"])
+    THK(["🧠 THINK<br/>Sablina 0.8M LLM · 32 tokens"])
     ACT(["⚡ ACT<br/>Execute selected tool"])
     APPLY(["📊 APPLY<br/>Update stats · show popup · BLE broadcast"])
     WAIT(["⏱ WAIT<br/>4 s urgent  ·  12 s normal"])
@@ -386,7 +386,7 @@ flowchart TD
 
 ### LLM Prompt Steering
 
-The thought hint for each tool steers the Sablina 3M narrative:
+The thought hint for each tool steers the Sablina 0.8M narrative:
 
 | Tool | LLM Flavor Hint | Example Output |
 |:-----|:----------------|:---------------|
@@ -446,7 +446,7 @@ sequenceDiagram
 | `main/agent_tools.h` | Tool enum, `agent_state_t`, `tool_result_t`, `agent_decide_tool()`, `tool_thought_hint()` |
 | `main/app_main.c` | Full ReAct loop in `agent_task()`, all 9 tool implementations, `app_main()` |
 | `main/ble_bridge.h/.c` | BLE advertising/scanning bridge used by `peer_interact` tool |
-| `main/llm.h/.c` | C inference engine (llama2.c runtime port) running Sablina's own 3M model |
+| `main/llm.h/.c` | C inference engine (llama2.c runtime port) running Sablina's own 0.8M model |
 
 ---
 
@@ -892,7 +892,7 @@ sequenceDiagram
 ### 🤖 ReAct Hybrid Agent (ESP-IDF)
 - **Full on-device agent loop**, Observe → Think (LLM) → Decide (deterministic) → Act → repeat every 4–12 s
 - **9 callable tools**, `feed_pet`, `sleep_pet`, `clean_pet`, `play_game`, `hunt_wifi`, `deauth_target`, `beacon_spam`, `check_stats`, `peer_interact`
-- **LLM flavor text**, Sablina 3M (3M parameters) generates a personality-colored thought per cycle (~32 tokens)
+- **LLM flavor text**, Sablina 0.8M (~0.8M parameters) generates a personality-colored thought per cycle (~32 tokens)
 - **Deterministic selector**, Tool choice is priority-based: critical needs → BLE peer → WiFi Food → moderate needs → play/stats
 - **Urgent fast-loop**, Cycle period drops from 12 s to 4 s when any need is critical (< 30)
 - **BLE broadcast per cycle**, Compact state string (`tool|HxRxCx$coins`) sent to nearby peers after each action
@@ -949,7 +949,7 @@ sequenceDiagram
 - **Offline-first**, Autonomous personality engine generates context-aware thoughts without network
 - **Template system**, Mood-specific, activity-specific, and environment-aware narrative templates
 - **Optional LAN endpoint**, Connect to Ollama/LM Studio for richer AI-generated responses
-- **On-device inference**, Sablina's own 3M model runs directly on ESP32-S3 (ESP-IDF variant)
+- **On-device inference**, Sablina's own 0.8M model runs directly on ESP32-S3 (ESP-IDF variant)
 - **Personality archetypes**, 7 derived archetypes computed from trait values and displayed on the Soul Card:
 
   | Archetype | Trait condition |
@@ -1071,7 +1071,7 @@ Sablina_Tamagotchi_ESP32/
 │   │   ├── app_main.c               # Full ReAct agent_task() + all tool implementations
 │   │   ├── agent_tools.h            # Tool enum, agent_state_t, tool_result_t, selector
 │   │   ├── ble_bridge.h/.c          # BLE advertising/scanning peer bridge
-│   │   ├── llm.h/.c                 # C inference engine (llama2.c runtime port), runs Sablina 3M
+│   │   ├── llm.h/.c                 # C inference engine (llama2.c runtime port), runs Sablina 0.8M
 │   │   └── llama.h                  # Architecture types
 │   ├── CMakeLists.txt
 │   └── partitions.csv
@@ -1181,7 +1181,7 @@ Open two browser tabs at the same URL. Each tab becomes a separate Tamagotchi in
 graph LR
     subgraph Device["ESP32-S3"]
         OFFLINE["Offline Personality<br/><i>Template Engine</i>"]
-        TINY["Sablina 3M<br/><i>On-device LLM</i>"]
+        TINY["Sablina 0.8M<br/><i>On-device LLM</i>"]
     end
 
     subgraph LAN["Local Network"]
@@ -1200,7 +1200,7 @@ graph LR
 |:-----|:------------|:-------------|
 | **Offline Templates** | Context-aware thoughts from mood/activity/environment templates | None (always active) |
 | **LAN Endpoint** | Rich AI responses from a local LLM server | WiFi + Ollama/LM Studio on LAN |
-| **On-Device** | Sablina 3M model runs on ESP32-S3 | ESP-IDF build, model files in `data/` |
+| **On-Device** | Sablina 0.8M model runs on ESP32-S3 | ESP-IDF build, model files in `data/` |
 
 ### LAN Endpoint Configuration
 
@@ -1217,7 +1217,7 @@ Set in `SablinaTamagotchi_2.0/config.h`:
 
 ### ESP-IDF On-Device Inference
 
-The `SablinaTamagotchi_2.0_idf/` variant runs Sablina 3M directly on the ESP32:
+The `SablinaTamagotchi_2.0_idf/` variant runs Sablina 0.8M directly on the ESP32:
 
 ```bash
 cd SablinaTamagotchi_2.0_idf
@@ -1317,15 +1317,17 @@ When a BLE peer interaction occurs (greeting, gift exchange, comfort, play), the
 
 This project is a fork of the original Mikuru Tamagotchi by **[MikuruM](https://github.com/MikuruM/Mikuru_Tamagotchi_ESP32)**, extended with WiFi security auditing, LLM personality, BLE peer interaction, and a full browser simulator.
 
-### Model: Sablina 3M
+### Model: Sablina 0.8M
 
-Sablina runs a small model trained on her own corpus.
+Sablina runs a small model trained on her own corpus. Larger versions (5.6M and 3M) were tried on the device first: their size and their replies overflowed the screen, so the device uses the 0.8M, which gave better results.
 
-- **Weights on Hugging Face**: [MaliosDark/Sablina](https://huggingface.co/MaliosDark/Sablina): `sablina3M.bin` + tokenizer
-- **Architecture**: dim 256, 3 layers, 8 heads, seq 256, vocab 2048 → **3,081,984 params**; exported int8 ("ak42" v2), ~3.1 MB on flash
+- **Weights on Hugging Face**: [MaliosDark/Sablina](https://huggingface.co/MaliosDark/Sablina), folder `0.8M/` (the 5.6M and the 3M are kept there too)
+- **Architecture**: dim 128, hidden 512, 2 layers, 8 heads, seq 256, vocab 2048 → **787,072 params**; exported int8 ("ak42" v2, group size 64), 838 KB on flash
+- **File name on the device**: the weights are still called `sablina3M.bin` (older name), next to `tok2048.bin`
 - **Tokenizer**: her own BPE (SentencePiece), 2048 tokens, trained on the same corpus
 - **Training corpus**: `sablina_corpus.txt`, her tamagotchi moods/phrases/greetings plus terminal/CLI Q&A and WiFi-audit tool knowledge (offensive and defensive)
 - **Inference engine**: a C runtime port of [llama2.c](https://github.com/karpathy/llama2.c) (via [DaveBben/esp32-llm](https://github.com/DaveBben/esp32-llm)). This is the *code that runs the model*; the weights are Sablina's own
+- **Generation**: 32 tokens per thought, temperature 1.0, top-p 0.9
 
 ### Inspiration
 
