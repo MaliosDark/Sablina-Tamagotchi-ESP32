@@ -27,3 +27,6 @@ data/canvas.db
 # local safety backups (not for the repo)
 *.antes_*
 icons_backup_*/
+
+# Public web-installer firmware (built without secrets.h credentials, verified)
+!firmware/*.bin
