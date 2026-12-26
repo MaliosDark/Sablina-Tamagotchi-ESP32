@@ -30,6 +30,7 @@
 #include "lan_recon.h"
 #if FEATURE_TELEGRAM
 #include "telegram_bot.h"
+#include "setup_portal.h"   // first-boot page for WiFi, Telegram token and LLM server
 #endif
 
 // Keep large sprite tables in flash-mapped rodata for IDF linking.
@@ -5351,6 +5352,18 @@ void setup()
   g_rgb.setBrightness(60);
   g_rgb.setPixelColor(0, g_rgb.Color(0, 255, 80));  // green = starting up
   g_rgb.show();
+
+  // ── First-boot setup page (26 Dec 2026) ───────────────────────
+  // Opens "Sablina-Setup" when she has no WiFi saved (unless the owner
+  // chose offline), or when the button is held while she starts.
+  {
+    bool forced = setupButtonHeldAtBoot(tft, BTN_A_PIN);
+    bool noWifi = strlen(g_wifiSSID) == 0 && g_prefs.getUChar(NVS_SETUP_SKIP, 0) == 0;
+    if (forced || noWifi) {
+      runSetupPortal(tft, g_prefs, BTN_A_PIN);   // restarts on save; returns on skip or timeout
+      tft.setViewport(GAME_X, GAME_Y, g_gameW, GAME_H);
+    }
+  }
 
   // ── IMU ────────────────────────────────────────────────────────
   g_imu.begin();

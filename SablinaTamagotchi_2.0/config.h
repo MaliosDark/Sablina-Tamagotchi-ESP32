@@ -205,6 +205,7 @@ const int BRIGHT_LEVELS[] = {120, 260, 420, 620, 820, 1023};
 #define NVS_TG_OWU_EP        "tg_owu_ep"
 #define NVS_TG_OWU_MODEL     "tg_owu_model"
 #define NVS_TG_OFFSET        "tg_offset"
+#define NVS_SETUP_SKIP       "setup_skip"  // uint8 1 = owner chose to keep her offline (setup_portal.h)
 
 // ── Platform Canvas integration ───────────────────────────────────
 #define NVS_PLATFORM_URL     "plt_url"    // Canvas server base URL e.g. https://canvas.host
