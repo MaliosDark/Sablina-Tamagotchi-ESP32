@@ -318,8 +318,11 @@ void build_transformer(Transformer *t, char *checkpoint_path)
 
     matmul_params = malloc(sizeof(MatMulTaskParams));
     forward_params = malloc(sizeof(ForwardTaskParams));
-    xTaskCreatePinnedToCore(matmul_task, "MatMul2", 2048, matmul_params, 19, &matmul_task_2, 1);             // Run on Core 1
-    xTaskCreatePinnedToCore(forward_task, "ForwardTask", 2048, forward_params, 19, &handle_forward_task, 1); // Run on Core 1
+    // Core 0, low priority: the UI loop owns Core 1 alone, so inference never
+    // stalls the menu/face. Below WiFi (23) and tcpip (18) so the network
+    // stack stays responsive; it uses the spare Core 0 cycles.
+    xTaskCreatePinnedToCore(matmul_task, "MatMul2", 2048, matmul_params, 5, &matmul_task_2, 0);             // Run on Core 0
+    xTaskCreatePinnedToCore(forward_task, "ForwardTask", 2048, forward_params, 5, &handle_forward_task, 0); // Run on Core 0
     ESP_LOGI(TAG, "Created FreeRTOS Tasks");
 }
 
@@ -411,6 +414,7 @@ static void matmul_range(v4sf *xout, QuantizedTensor *x, QuantizedTensor *w, int
 void matmul_task(void *params)
 {
     MatMulTaskParams *p = (MatMulTaskParams *)params;
+    uint32_t _uiYieldCtr = 0;
     for (;;)
     {
         if (xSemaphoreTake(semaDataReady, portMAX_DELAY) == pdTRUE)
@@ -418,6 +422,11 @@ void matmul_task(void *params)
             matmul_range(p->xout, p->x, p->w, p->n, p->start, p->end);
             xSemaphoreGive(semaDataReady);
             xEventGroupSync(xEventGroup, p->task_num, ALL_SYNC_BITS, portMAX_DELAY);
+            // UI breath (26dic): este task corre en Core 1 a prio 19, la misma
+            // CPU que el loop/UI (prio 1). Cada 8 matmuls cede 1 tick para que
+            // la cara y el menu refresquen durante la generacion. Mantiene el
+            // paralelismo de los dos nucleos; costo ~2-3% de velocidad.
+            if ((++_uiYieldCtr & 0x07u) == 0u) vTaskDelay(1);
         }
     }
 }

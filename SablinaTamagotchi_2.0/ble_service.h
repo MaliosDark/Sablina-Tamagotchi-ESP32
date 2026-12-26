@@ -71,6 +71,7 @@ public:
   bool queuePeerMessage(const char*, bool = false, uint8_t = 0) { return false; }
   bool takeIncomingPeerMessage(BLEPeerMessage*) { return false; }
   uint8_t lastQueuedPeerSeq() const { return 0; }
+  void setRaceMode(bool) {}
 };
 
 #else
@@ -218,6 +219,9 @@ public:
   void begin(const char* preferredName = nullptr) {
     buildAdvertisedName(preferredName);
     BLEDevice::init(_advertisedName);
+    // Minimum profile: low TX power keeps BLE quiet next to WiFi. The two
+    // boards sit close together, so -9 dBm is plenty for peer presence/chat.
+    BLEDevice::setPower(ESP_PWR_LVL_N9);
     BLEServer*  pServer  = BLEDevice::createServer();
     pServer->setCallbacks(new ServerCB(this));
 
@@ -270,8 +274,8 @@ public:
     if (_scan) {
       _scan->setAdvertisedDeviceCallbacks(new PeerScanCB(this), true);
       _scan->setActiveScan(true);   // active scan: sends SCAN_REQ, gets full name + mfr data
-      _scan->setInterval(100);
-      _scan->setWindow(90);         // 90% duty cycle, wide window for better coverage
+      _scan->setInterval(160);
+      _scan->setWindow(48);         // ~30% duty cycle (minimum profile: lower radio/WiFi contention)
     }
     // Stagger first scan so two powered-on devices don't scan simultaneously.
     _lastPeerScanMs = millis() + (_deviceId & 0xFF);
@@ -348,7 +352,8 @@ public:
       _firstBeaconMs = 0;
       refreshAdvertising();
     }
-    if (_scan && (now - _lastPeerScanMs) > BLE_PEER_SCAN_INTERVAL_MS) {
+    const unsigned long scanGap = _raceMode ? 500UL : BLE_PEER_SCAN_INTERVAL_MS;
+    if (_scan && (now - _lastPeerScanMs) > scanGap) {
       _lastPeerScanMs = now;
       _scan->clearResults();
       Serial.printf("[BLE] scan start (peer=%s)\n", peer.visible ? peer.name : "none");
@@ -406,6 +411,9 @@ public:
 #endif
   }
 
+  // Race mode: scan much faster so two boards exchange positions near-live.
+  void setRaceMode(bool on) { _raceMode = on; }
+
   bool takeIncomingPeerMessage(BLEPeerMessage* out) {
 #if !FEATURE_BLE_PEERS
     (void)out;
@@ -426,6 +434,7 @@ private:
   unsigned long   _firstBeaconMs      = 0;
   uint16_t        _deviceId       = 0;
   uint8_t         _peerSeq        = 0;
+  volatile bool   _raceMode       = false;
   char            _advertisedName[24] = BLE_DEVICE_NAME;
   BLEPeerMessage  _peerOutgoing;
   BLEPeerMessage  _peerIncoming;

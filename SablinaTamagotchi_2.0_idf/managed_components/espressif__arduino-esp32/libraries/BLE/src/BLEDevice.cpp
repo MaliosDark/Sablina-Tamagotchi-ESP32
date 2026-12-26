@@ -905,13 +905,11 @@ bool BLEDevice::getLocalIRK(uint8_t *irk) {
   }
 
 #if defined(CONFIG_BLUEDROID_ENABLED)
-  esp_err_t ret = esp_ble_gap_get_local_irk(irk);
-  if (ret != ESP_OK) {
-    log_e("Failed to get local IRK: %d", ret);
-    return false;
-  }
-  log_v("<< BLEDevice::getLocalIRK()");
-  return true;
+  // esp_ble_gap_get_local_irk() is not available in ESP-IDF v5.3.2.
+  // Sablina does not use the local IRK; stub it out to stay buildable.
+  (void)irk;
+  log_v("<< BLEDevice::getLocalIRK() [unsupported on this IDF]");
+  return false;
 #endif  // CONFIG_BLUEDROID_ENABLED
 
 #if defined(CONFIG_NIMBLE_ENABLED)

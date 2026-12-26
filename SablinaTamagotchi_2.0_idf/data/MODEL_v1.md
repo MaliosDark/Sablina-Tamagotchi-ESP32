@@ -1,7 +1,7 @@
 # Sablina's on-device model, version 1 (superseded)
 
 > **Superseded by Sablina 3M.** The device and the repo now ship **Sablina 3M**, her own larger model
-> ([MaliosDark/sablina-3M](https://huggingface.co/MaliosDark/sablina-3M)). This file is kept only as the
+> ([MaliosDark/Sablina](https://huggingface.co/MaliosDark/Sablina)). This file is kept only as the
 > historical record of the first model. See the main README's *Model: Sablina 3M* section for the current one.
 
 This was the first language model Sablina ran: the exact files read back from a

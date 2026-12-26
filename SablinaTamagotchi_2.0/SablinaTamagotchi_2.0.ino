@@ -15,11 +15,19 @@
 #include <esp_wifi.h>
 #include <Preferences.h>
 #include <Adafruit_NeoPixel.h>
+// Local credentials (WiFi/Telegram) if present; never committed. Must come
+// before config.h so its WIFI_*_DEFAULT values win over the empty fallbacks.
+#if defined(__has_include)
+#  if __has_include("secrets.h")
+#    include "secrets.h"
+#  endif
+#endif
 #include "config.h"
 #include "imu_handler.h"
 #include "llm_personality.h"
 #include "ble_service.h"
 #include "wifi_audit.h"
+#include "lan_recon.h"
 #if FEATURE_TELEGRAM
 #include "telegram_bot.h"
 #endif
@@ -161,6 +169,34 @@ void pushImageScaledTransp(int16_t vx, int16_t vy, int16_t vw, int16_t vh, const
   tft.setViewport(GAME_X, GAME_Y, g_gameW, GAME_H);
 }
 
+// Redraw just a sub-rectangle [rx,ry,rw,rh] (image pixel coords) of a full image
+// (imgW wide) that is displayed 1:1 in 128-space at origin (ox,oy). Used to erase a
+// moving sprite by repainting only the background patch behind it (no full-screen redraw).
+void pushImageRegion(const uint16_t* img, int16_t imgW,
+                     int16_t ox, int16_t oy,
+                     int16_t rx, int16_t ry, int16_t rw, int16_t rh) {
+  int16_t vx = ox + rx;
+  int16_t vy = oy + ry;
+  int16_t dx = GAME_X + (int32_t)vx * g_gameW / 128;
+  int16_t dy = GAME_Y + (int32_t)vy * GAME_H / 128;
+  int16_t dw = (int16_t)max((int32_t)1, (int32_t)(vx + rw) * g_gameW / 128 - (int32_t)vx * g_gameW / 128);
+  int16_t dh = (int16_t)max((int32_t)1, (int32_t)(vy + rh) * GAME_H / 128 - (int32_t)vy * GAME_H / 128);
+  tft.resetViewport();
+  tft.startWrite();
+  tft.setAddrWindow(dx, dy, dw, dh);
+  for (int y = 0; y < dh; y++) {
+    int sy = ry + (int32_t)y * rh / dh;
+    const uint16_t* row = img + (int32_t)sy * imgW;
+    for (int x = 0; x < dw; x++) {
+      int sx = rx + (int32_t)x * rw / dw;
+      _pis_rowbuf[x] = row[sx];
+    }
+    tft.pushColors(_pis_rowbuf, dw, true);
+  }
+  tft.endWrite();
+  tft.setViewport(GAME_X, GAME_Y, g_gameW, GAME_H);
+}
+
 void drawRectScaled(int16_t vx, int16_t vy, int16_t vw, int16_t vh, uint16_t color) {
   int16_t dx = GAME_X + (int32_t)vx * g_gameW / 128;
   int16_t dy = GAME_Y + (int32_t)vy * GAME_H / 128;
@@ -178,6 +214,13 @@ SablinaBLE         g_ble;
 IMUHandler        g_imu;
 Adafruit_NeoPixel g_rgb(1, RGB_PIN, NEO_GRB + NEO_KHZ800);
 WifiAudit         g_wifiAudit;
+#if FEATURE_LAN_RECON
+LanRecon          g_lanRecon;
+#endif
+#if FEATURE_PRESENCE
+bool              g_ownerPresent = false;
+unsigned long     g_ownerSeenMs  = 0;   // last time owner's device was sensed
+#endif
 bool              g_auditScreenActive  = false;
 uint8_t           g_auditSelectedAP    = 0;
 unsigned long     g_lastAuditDraw      = 0;
@@ -273,6 +316,7 @@ uint16_t*           g_faceFrameBuf       = nullptr;
 File                g_faceClipFile;
 int8_t              g_activeFaceClip     = -1;
 uint16_t            g_activeFaceFrame    = 0;
+int32_t             g_faceFilePosFrame   = 0;   // frame the file pointer sits at (avoids slow SPIFFS re-seeks)
 unsigned long       g_activeFaceLastMs   = 0;
 bool                g_activeFaceHasFrame = false;
 
@@ -330,6 +374,7 @@ void closeFaceClip() {
   if (g_faceClipFile) g_faceClipFile.close();
   g_activeFaceClip = -1;
   g_activeFaceFrame = 0;
+  g_faceFilePosFrame = 0;
   g_activeFaceLastMs = 0;
   g_activeFaceHasFrame = false;
 }
@@ -352,10 +397,16 @@ bool loadActiveFaceFrame() {
   if (g_activeFaceClip < 0 || !g_faceClipFile || !g_faceFrameBuf) return false;
   const FaceClipSpec& clip = kFaceClips[g_activeFaceClip];
 
-  const size_t offset = (size_t)g_activeFaceFrame * FACE_FRAME_BYTES;
-  if (!g_faceClipFile.seek(offset, SeekSet)) {
-    Serial.printf("[faces] seek failed: %s @ %u\n", clip.path, (unsigned)g_activeFaceFrame);
-    return false;
+  // Frames play in order, so the file pointer is usually already at the frame
+  // we want. Only seek when it isn't (first frame, loop wrap, or clip switch):
+  // a deep SPIFFS seek costs ~300 ms, which was the real UI stall.
+  if (g_faceFilePosFrame != (int32_t)g_activeFaceFrame) {
+    const size_t offset = (size_t)g_activeFaceFrame * FACE_FRAME_BYTES;
+    if (!g_faceClipFile.seek(offset, SeekSet)) {
+      Serial.printf("[faces] seek failed: %s @ %u\n", clip.path, (unsigned)g_activeFaceFrame);
+      return false;
+    }
+    g_faceFilePosFrame = g_activeFaceFrame;
   }
 
   const size_t bytesRead = g_faceClipFile.read((uint8_t*)g_faceFrameBuf, FACE_FRAME_BYTES);
@@ -366,6 +417,7 @@ bool loadActiveFaceFrame() {
                   (unsigned)FACE_FRAME_BYTES);
     return false;
   }
+  g_faceFilePosFrame++;   // file pointer now sits at the next frame
 
   g_activeFaceFrame = (g_activeFaceFrame + 1) % clip.frames;
   g_activeFaceHasFrame = true;
@@ -581,6 +633,7 @@ void tickTraitEvolution(unsigned long nowMs);
 void tickDayNight(unsigned long nowMs);
 void applyDarkMode(bool enable);
 void runMiniGame(unsigned long nowMs);
+void raceAuto();
 void drawAuditScreen();
 
 // ── Virtual single-button state machine ─────────────────────────────────────
@@ -590,6 +643,7 @@ void drawAuditScreen();
 //   Tap   (< 400 ms)  → readBtnB() fires on RELEASE   → navigate
 //   Hold  (≥ 400 ms)  → readBtnA() fires WHILE HELD   → select / enter menu
 //   Hold  (≥ 1800 ms) → checkBack() fires WHILE HELD  → back / cancel
+//   Double-tap        → checkBack()                   → back / exit
 //
 // Long/back events fire as soon as the threshold is reached so there is
 // no need to release the button – response is immediate.
@@ -599,6 +653,7 @@ static bool          g_btnHwDown       = false;
 static bool          g_vBtnAFired      = false;
 static bool          g_vBtnBFired      = false;
 static bool          g_longPressFired  = false; // prevents short-press after long/back
+static unsigned long g_lastTapRelease  = 0;     // for double-tap = back/exit
 bool                 g_backRequested   = false;
 
 void updateVBtn() {
@@ -611,20 +666,23 @@ void updateVBtn() {
     g_longPressFired     = false;
     g_iconsLastInteractMs = now;
 
-  } else if (hw && g_btnHwDown && !g_longPressFired) { // ── held, threshold check ──
+  } else if (hw && g_btnHwDown && !g_longPressFired) { // ── held: threshold check ──
     unsigned long held = now - g_btnPressMs;
-    if (held >= 1800UL) {
-      g_backRequested  = true;
-      g_longPressFired = true;          // suppress further events this press
-    } else if (held >= 400UL) {
-      g_vBtnAFired     = true;
-      g_longPressFired = true;
-    }
+    if (held >= 1800UL) { g_backRequested = true; g_longPressFired = true; }
+    else if (held >= 400UL) { g_vBtnAFired = true; g_longPressFired = true; } // select / enter
 
-  } else if (!hw && g_btnHwDown) {             // ── rising edge: release ──
+  } else if (!hw && g_btnHwDown) {             // ── release ──
     if (!g_longPressFired) {
       unsigned long held = now - g_btnPressMs;
-      if (held >= 30UL) g_vBtnBFired = true;  // only a short press
+      if (held >= 30UL) {
+        if (g_lastTapRelease && (now - g_lastTapRelease) < 400UL) {
+          g_backRequested = true;              // double-tap = back / exit
+          g_lastTapRelease = 0;
+        } else {
+          g_vBtnBFired = true;                 // quick tap = navigate
+          g_lastTapRelease = now;
+        }
+      }
     }
     g_btnHwDown = false;
   }
@@ -875,7 +933,7 @@ void updateLifecycle(unsigned long nowMs) {
     char msg[100];
     snprintf(msg, sizeof(msg), "\xF0\x9F\x8C\x9F %s evolved into %s!", name, STAGE_NAMES[g_petStage]);
 #if FEATURE_TELEGRAM
-    g_tg.sendMessage(msg);
+    g_tg.queueSend(msg);
 #endif
   }
 
@@ -890,7 +948,7 @@ void updateLifecycle(unsigned long nowMs) {
         char msg[100];
         snprintf(msg, sizeof(msg), "\xF0\x9F\xA4\x92 %s is SICK! Give her medicine!", name);
 #if FEATURE_TELEGRAM
-        g_tg.sendMessage(msg);
+        g_tg.queueSend(msg);
 #endif
       }
     }
@@ -910,7 +968,7 @@ void updateLifecycle(unsigned long nowMs) {
       char msg[100];
       snprintf(msg, sizeof(msg), "\xF0\x9F\x92\x80 %s has passed away after %lu days...", name, (unsigned long)g_ageDays);
 #if FEATURE_TELEGRAM
-      g_tg.sendMessage(msg);
+      g_tg.queueSend(msg);
 #endif
     }
   } else {
@@ -4446,38 +4504,41 @@ void Rooms()
     roomwhitex = 83, roomwhitey = 16;
     pushImageScaled(0, 12, 128, 104, roomwhite);
     tft.drawCircle(roomwhitex, roomwhitey, 2, TFT_WHITE);//上左
-    while(!(roomwhitex == 95 && roomwhitey == 105 && readBtnA() == 0))
+    while(true)
     {
       if (checkBack()) { return; }  // extra-long press = back
-      if(readBtnB() == 0 && roomwhitex == 83)
+      int bA = readBtnA();
+      int bB = readBtnB();
+      if(bA == 0 && roomwhitex == 95 && roomwhitey == 105) { break; }  // select bottom-right = exit to main
+      if(bB == 0 && roomwhitex == 83)
       {
         tft.drawCircle(roomwhitex, roomwhitey, 2, TFT_BLACK);
         roomwhitex =107 , roomwhitey = 28;
         tft.drawCircle(roomwhitex, roomwhitey, 2, TFT_WHITE);
         delay(300);
       }
-      else if(readBtnB() == 0 && roomwhitex == 107)
+      else if(bB == 0 && roomwhitex == 107)
       {
         tft.drawCircle(roomwhitex, roomwhitey, 2, TFT_BLACK);
         roomwhitex =95 , roomwhitey = 105;
         tft.drawCircle(roomwhitex, roomwhitey, 2, TFT_WHITE);
         delay(300);
       }
-      else if(readBtnB() == 0 && roomwhitex == 95)
+      else if(bB == 0 && roomwhitex == 95)
       {
         tft.drawCircle(roomwhitex, roomwhitey, 2, TFT_BLACK);
         roomwhitex =45 , roomwhitey = 110;
         tft.drawCircle(roomwhitex, roomwhitey, 2, TFT_WHITE);
         delay(300);
       }
-      else if(readBtnB() == 0 && roomwhitex == 45)
+      else if(bB == 0 && roomwhitex == 45)
       {
         tft.drawCircle(roomwhitex, roomwhitey, 2, TFT_BLACK);
         roomwhitex =21 , roomwhitey = 98;
         tft.drawCircle(roomwhitex, roomwhitey, 2, TFT_WHITE);
         delay(300);
       }
-      else if(readBtnB() == 0 && roomwhitex == 21)
+      else if(bB == 0 && roomwhitex == 21)
       {
         tft.drawCircle(roomwhitex, roomwhitey, 2, TFT_BLACK);
         roomwhitex =83 , roomwhitey = 16;
@@ -4489,7 +4550,7 @@ void Rooms()
   //    tft.drawCircle(45, 111, 2, TFT_WHITE);//下中
   //    tft.drawCircle(95, 105, 2, TFT_WHITE);//下右
       //以下为按下确认（0）时的反应
-      else if(readBtnA() == 0 && roomwhitex == 83)
+      else if(bA == 0 && roomwhitex == 83)
       {
         pushImageScaled(0, 12, 128, 104, roomgray);
         //tft.drawCircle(45, 16, 2, TFT_WHITE);
@@ -4530,207 +4591,6 @@ void Rooms()
             Roomsleep();
           }
           
-          else if(readBtnA() == 0 && roomwhitex == 45 && roomwhitey == 16)//////////////////这里（游戏）
-          {
-            frame1 = 0;
-            pushImageScaled(0, 12, 128, 104, gamegif[frame1]);
-            delay(300);
-            for(int i = 0; i < 7; ++i)
-            {
-              pushImageScaled(0, 12, 128, 104, gamegif[frame1]);
-              frame1 += 1;
-              delay(200);
-            }
-            
-            //以下开始写电脑游戏
-              tft.fillScreen(TFT_BLACK);
-              tft.drawString("Sic bo", 10, 25, 2);
-              //tft.drawString("WiFi scan", 10, 50, 2);//这个功能太占地方还发热，暂时不用
-              tft.drawString("Exit", 10, 75, 2);
-              gamex1 = 5, gamey1 = 23, gamex2 = 76, gamey2 = 21;
-              tft.drawRect(gamex1, gamey1, gamex2, gamey2, TFT_WHITE);
-
-              while(!(gamey1 == 73 && readBtnA() == 0))
-              {
-      if (checkBack()) { return; }  // extra-long press = back
-                tft.drawRect(gamex1, gamey1, gamex2, gamey2, TFT_WHITE);
-                if(gamey1 == 23 && readBtnB() == 0)
-                {
-                  tft.drawRect(gamex1, gamey1, gamex2, gamey2, TFT_BLACK);
-                  gamey1 = 73;
-                  tft.drawRect(gamex1, gamey1, gamex2, gamey2, TFT_WHITE);
-                  delay(300);
-                }
-            
-//                else if(gamey1 == 48 && readBtnB() == 0)
-//                {
-//                  tft.drawRect(gamex1, gamey1, gamex2, gamey2, TFT_BLACK);
-//                  gamey1 += 25;
-//                  tft.drawRect(gamex1, gamey1, gamex2, gamey2, TFT_WHITE);
-//                  delay(300);
-//                }
-            
-                else if(gamey1 == 73 && readBtnB() == 0)
-                {
-                  tft.drawRect(gamex1, gamey1, gamex2, gamey2, TFT_BLACK);
-                  gamey1 = 23;
-                  tft.drawRect(gamex1, gamey1, gamex2, gamey2, TFT_WHITE);
-                  delay(300);
-                }
-
-                //以下为确认游戏
-                else if(gamey1 == 23 && readBtnA() == 0)//第一个游戏sic_bo
-                {
-                  tft.fillScreen(TFT_BLACK);
-                  tft.drawString("Sic bo", 30, 30, 4);
-                  int gamex = 9;
-                  delay(1500);
-                  while(!(gamex == 83 && readBtnA() == 0))
-                  {
-      if (checkBack()) { return; }  // extra-long press = back
-                    tft.fillScreen(TFT_BLACK); 
-                    gamenum_left = random(1, 7);
-                    tft.drawString(String(gamenum_left), 33, 30, 4);
-                    delay(400);
-                    gamenum_left = random(1, 7);
-                    tft.drawString(String(gamenum_left), 33, 30, 4);
-                    delay(400);
-                    gamenum_left = random(1, 7);
-                    tft.drawString(String(gamenum_left), 33, 30, 4);
-                    delay(400);
-                    tft.drawString("?", 33, 30, 4);//左面数字结束
-                    delay(700);
-      
-                    gamenum_right = random(1, 7);
-                    tft.drawString(String(gamenum_right), 83, 30, 4);
-                    delay(400);
-                    gamenum_right = random(1, 7);
-                    tft.drawString(String(gamenum_right), 83, 30, 4);
-                    delay(400);
-                    gamenum_right = random(1, 7);
-                    tft.drawString(String(gamenum_right), 83, 30, 4);
-                    delay(400);
-                    tft.drawString("?", 83, 30, 4);//右面数字结束
-                    delay(400);
-      
-                    gamenum_left = random(1, 7);
-                    gamenum_right = random(1, 7);
-      
-                    while(readBtnA() != 0)
-                    {
-      if (checkBack()) { return; }  // extra-long press = back
-                      tft.drawString("Big", 18, 90, 2);
-                      tft.drawString("Small", 50, 90, 2);
-                      tft.drawString("Exit", 90, 90, 2);
-                      tft.drawRect(gamex, 89, 37, 20, TFT_WHITE);
-                      if(gamex == 9 && readBtnB() == 0)
-                      {
-                        tft.drawRect(gamex, 89, 37, 20, TFT_BLACK);
-                        gamex += 37;
-                        tft.drawRect(gamex, 89, 37, 20, TFT_WHITE);
-                        delay(300);
-                      }
-        
-                      else if(gamex == 46 && readBtnB() == 0)
-                      {
-                        tft.drawRect(gamex, 89, 37, 20, TFT_BLACK);
-                        gamex += 37;
-                        tft.drawRect(gamex, 89, 37, 20, TFT_WHITE);
-                        delay(300);
-                      }
-      
-                      else if(gamex == 83 && readBtnB() == 0)
-                      {
-                        tft.drawRect(gamex, 89, 37, 20, TFT_BLACK);
-                        gamex = 9;
-                        tft.drawRect(gamex, 89, 37, 20, TFT_WHITE);
-                        delay(300);
-                      }
-                    }
-      
-                    if(gamex == 9 && readBtnA() == 0)
-                    {
-                      tft.drawString(String(gamenum_left), 33, 30, 4);
-                      tft.drawString(String(gamenum_right), 83, 30, 4);
-                      delay(1200);
-                      if(gamenum_left + gamenum_right >= 7)
-                      {
-                        tft.fillScreen(TFT_BLACK);
-                        tft.drawString("Win", 40, 30, 4);
-                        Exp_mas -= 20;
-                        delay(500);
-                        tft.drawString("Sablina coins +2", 20, 70, 2);
-                        delay(1000);
-                        tft.fillScreen(TFT_BLACK);
-                      }
-                      else
-                      {
-                        tft.fillScreen(TFT_BLACK);
-                        tft.drawString("Lose", 35, 30, 4);
-                        Exp_mas += 20;
-                        delay(500);
-                        tft.drawString("Sablina coins -2", 20, 70, 2);
-                        delay(1000);
-                        tft.fillScreen(TFT_BLACK);
-                      }
-                    }
-      
-                    else if(gamex == 46 && readBtnA() == 0)
-                    {
-                      tft.drawString(String(gamenum_left), 33, 30, 4);
-                      tft.drawString(String(gamenum_right), 83, 30, 4);
-                      delay(1200);
-                      if(gamenum_left + gamenum_right <= 6)
-                      {
-                        tft.fillScreen(TFT_BLACK);
-                        tft.drawString("Win", 40, 30, 4);
-                        Exp_mas -= 20;
-                        delay(500);
-                        tft.drawString("Sablina coins +2", 20, 70, 2);
-                        delay(1000);
-                        tft.fillScreen(TFT_BLACK);
-                      }
-                      else
-                      {
-                        tft.fillScreen(TFT_BLACK);
-                        tft.drawString("Lose", 35, 30, 4);
-                        Exp_mas += 20;
-                        delay(500);
-                        tft.drawString("Sablina coins -2", 20, 70, 2);
-                        delay(1000);
-                        tft.fillScreen(TFT_BLACK);
-                      }
-                    }
-                  }
-                  delay(300);
-                  tft.fillScreen(TFT_BLACK);
-                  tft.drawString("Sic bo", 10, 25, 2);
-                  //tft.drawString("WiFi scan", 10, 50, 2);
-                  tft.drawString("Exit", 10, 75, 2);
-                }
-
-//                else if(gamey1 == 48 && readBtnA() == 0)//第二个游戏wifi_scan
-//                {
-//                  delay(300);
-//                  int wifitime = 0;
-//                  while(!(readBtnA() == 0 || readBtnB() == 0))//这个括号可以删掉
-//                  {
-//                    if(wifitime == 0)//让wifi_scan只执行一次
-//                    {
-//                      wifi_scan();
-//                      ++wifitime;
-//                    }
-//                  }
-//                  delay(300);
-//                  tft.fillScreen(TFT_BLACK);
-//                  tft.drawString("Sic bo", 10, 25, 2);
-//                  tft.drawString("WiFi scan", 10, 50, 2);
-//                  tft.drawString("Exit", 10, 75, 2);
-//                }
-              }
-            pushImageScaled(0, 12, 128, 104, roomgray);
-            delay(300);
-          }
         }
         tft.drawCircle(roomwhitex, roomwhitey, 2, TFT_BLACK);
         pushImageScaled(0, 12, 128, 104, roomwhite);
@@ -4739,7 +4599,7 @@ void Rooms()
         tft.drawCircle(roomwhitex, roomwhitey, 2, TFT_WHITE);
         delay(300);
       }
-      else if(readBtnA() == 0 && roomwhitex == 107)
+      else if(bA == 0 && roomwhitex == 107)
       {
 
 //          roomwhitex = 96;
@@ -4783,7 +4643,7 @@ void Rooms()
         delay(300);     
       }
 
-      else if(readBtnA() == 0 && roomwhitex == 45)
+      else if(bA == 0 && roomwhitex == 45)
       {
 //          roomwhitex = 119;
 //          roomwhitey = 34;
@@ -4817,7 +4677,7 @@ void Rooms()
           {
             delay(300);
             playGardenExploreSequence();
-            while(readBtnA() != 0)
+            while(readBtnA() != 0 && readBtnB() != 0)   // exit on ANY press, not only hold
             {
       if (checkBack()) { return; }  // extra-long press = back
               tft.drawCircle(roomwhitex, roomwhitey, 2, TFT_BLACK);
@@ -4838,7 +4698,7 @@ void Rooms()
         delay(300);
       }
       
-      else if(readBtnA() == 0 && roomwhitex == 21)
+      else if(bA == 0 && roomwhitex == 21)
       {
 //          roomwhitex = 20;
 //          roomwhitey = 27;
@@ -5405,8 +5265,11 @@ void mainselect()
   }
 }
 
+#if FEATURE_TELEGRAM
+static void sablinaNetTask(void* arg);   // network I/O worker (Core 0)
+#endif
 
-void setup() 
+void setup()
 {
   Serial.begin(115200);  // USB CDC, required for Serial.printf to work on ESP32-S3
 
@@ -5528,8 +5391,73 @@ void setup()
 #if FEATURE_WIFI_AUDIT
   g_tg.wifiAudit = &g_wifiAudit;
 #endif
+  // All blocking network I/O (Telegram poll/send, LAN probes, WiFi retry)
+  // runs here on Core 0 so the UI loop on Core 1 never waits on a socket.
+  g_tg.beginNet();
+  xTaskCreatePinnedToCore(sablinaNetTask, "SablinaNet", 16384, nullptr, 3, nullptr, 0);
 #endif
 }
+
+
+#if FEATURE_TELEGRAM
+// ── Network I/O worker, pinned to Core 0 ──────────────────────────────
+// Everything here can block on a socket; it must never touch the TFT.
+// It talks to the UI loop only through g_tg's lock-free queues and a few
+// simple global flags, so the loop on Core 1 stays fluid under any traffic.
+static void sablinaNetTask(void* arg) {
+  for (;;) {
+    unsigned long now = millis();
+
+    // Periodic WiFi reconnect (retry when the STA is down).
+    {
+      static unsigned long lastWifiTry = 0;
+      bool auditBusy = false;
+#if FEATURE_WIFI_AUDIT
+      auditBusy = (g_wifiAudit.mode != AUDIT_IDLE);
+#endif
+      if (!g_wifiEnabled && strlen(g_wifiSSID) > 0 && !auditBusy
+          && now - lastWifiTry > 6000) {
+        lastWifiTry = now;
+        WiFi.mode(WIFI_STA);
+        WiFi.setSleep(false);
+        WiFi.begin(g_wifiSSID, g_wifiPass);
+      }
+    }
+
+    // LAN recon: advance one blocking probe per pass while a sweep runs.
+#if FEATURE_LAN_RECON
+    {
+      bool auditIdle = true;
+#if FEATURE_WIFI_AUDIT
+      auditIdle = (g_wifiAudit.mode == AUDIT_IDLE);
+#endif
+      if (g_lanRecon.busy() && g_wifiEnabled && auditIdle) g_lanRecon.tick();
+    }
+#endif
+
+    // Telegram: flush queued sends, then poll (tick self-throttles).
+    if (g_wifiEnabled) {
+      g_tg.drainSend();
+      g_tg.netPoll(now, Hun, Fat, Cle, Exp, g_petSick, g_petAlive);
+#if FEATURE_WIFI_AUDIT
+      if (g_wifiAudit.pendingFlush) {
+        g_tg.flushCaptures();
+        g_wifiAudit.pendingFlush = false;
+      }
+#endif
+
+      // Platform Canvas heartbeat (every 60 s, blocking HTTPS POST).
+      if (g_platformUrl[0] && g_platformKey[0]
+          && (now - g_lastHeartbeatMs) > 60000UL) {
+        g_lastHeartbeatMs = now;
+        sendPlatformHeartbeat(now);
+      }
+    }
+
+    vTaskDelay(pdMS_TO_TICKS(30));
+  }
+}
+#endif
 
 
 void loop()
@@ -5545,30 +5473,8 @@ void loop()
   }
   g_wifiEnabled = (WiFi.status() == WL_CONNECTED);
 
-  // ── Periodic WiFi reconnect (retry in CPU gaps between LLM runs) ──
-  {
-    static unsigned long lastWifiTry = 0;
-    bool auditBusy = false;
-#if FEATURE_WIFI_AUDIT
-    auditBusy = (g_wifiAudit.mode != AUDIT_IDLE);
-#endif
-    if (!g_wifiEnabled && strlen(g_wifiSSID) > 0
-        && !auditBusy                        // don't fight the sniffer
-        && now - lastWifiTry > 6000) {
-      lastWifiTry = now;
-      WiFi.mode(WIFI_STA);
-      WiFi.setSleep(false);
-      WiFi.begin(g_wifiSSID, g_wifiPass);
-    }
-  }
-
-  // ── Flush WiFi captures to Telegram once back online ──────────────
-#if FEATURE_TELEGRAM && FEATURE_WIFI_AUDIT
-  if (g_wifiAudit.pendingFlush && g_wifiEnabled) {
-    g_tg.flushCaptures();
-    g_wifiAudit.pendingFlush = false;
-  }
-#endif
+  // WiFi reconnect, capture flush and Telegram I/O now run on sablinaNetTask
+  // (Core 0), so the UI loop never blocks on the network here.
 
   // ── BLE housekeeping + handle incoming commands ───────────────────
   g_ble.tick();
@@ -5583,6 +5489,92 @@ void loop()
     // so we cannot inject digitally – instead trigger LLM reaction
     g_llm.reactToEvent("shaken", Hun, Fat, Cle);
   }
+
+  // ── Defensive watchdog: react if someone deauths her / the network ──
+#if FEATURE_WIFI_AUDIT
+  {
+    static unsigned long lastDefenseMs = 0;
+    uint8_t attacker[6];
+    if (g_wifiAudit.underAttack(now, attacker) && now - lastDefenseMs > 20000) {
+      lastDefenseMs = now;
+      Serial.printf("[DEFENSE] deauth attack: %lu frames, last from %02X:%02X:%02X:%02X:%02X:%02X\n",
+                    (unsigned long)g_wifiAudit.deauthsReceived,
+                    attacker[0], attacker[1], attacker[2],
+                    attacker[3], attacker[4], attacker[5]);
+      g_llm.reactToEvent("under_attack", Hun, Fat, Cle);
+    }
+  }
+#endif
+
+  // ── LAN recon + safe vuln confirmation (owner network only) ───────
+#if FEATURE_LAN_RECON
+  {
+    static char lastSweptBssid[18] = {0};
+    bool auditIdle = true;
+#if FEATURE_WIFI_AUDIT
+    auditIdle = (g_wifiAudit.mode == AUDIT_IDLE);   // never fight the sniffer
+#endif
+    // One sweep per connected network: start only when the BSSID we are on
+    // differs from the last network we already swept. No periodic re-sweeping.
+    if (g_wifiEnabled && auditIdle && !g_lanRecon.busy()) {
+      String bssid = WiFi.BSSIDstr();
+      if (bssid.length() && strncmp(bssid.c_str(), lastSweptBssid, sizeof(lastSweptBssid) - 1) != 0) {
+        strlcpy(lastSweptBssid, bssid.c_str(), sizeof(lastSweptBssid));
+        g_lanRecon.start();
+      }
+    }
+
+    // The blocking probe (g_lanRecon.tick) now runs on sablinaNetTask.
+
+    // When a sweep finishes, she exports what she found.
+    if (g_lanRecon.reportReady) {
+      g_lanRecon.reportReady = false;
+      g_lanRecon.mode = LAN_IDLE;
+      int vulns = g_lanRecon.vulnHostCount();
+      static char lanbuf[640];
+      int n = 0;
+      if (vulns > 0)
+        n += snprintf(lanbuf + n, sizeof(lanbuf) - n,
+                      "I sniffed the home network and found %d weak host(s):\n", vulns);
+      g_lanRecon.report(lanbuf + n, sizeof(lanbuf) - n);
+      Serial.printf("[LANRECON]\n%s\n", lanbuf);
+#if FEATURE_TELEGRAM
+      g_tg.queueSend(lanbuf);
+#endif
+      if (vulns > 0) g_llm.reactToEvent("found_vuln", Hun, Fat, Cle);
+#if FEATURE_PRESENCE
+      if (g_lanRecon.octetAlive(OWNER_IP_OCTET)) g_ownerSeenMs = now;
+#endif
+    }
+  }
+#endif
+
+  // ── Owner presence sense (WiFi only; BLE port pending in this build) ─
+#if FEATURE_PRESENCE
+  {
+    static const uint8_t ownerMac[6] = OWNER_MAC;
+    bool ownerConfigured = (OWNER_IP_OCTET != 0);
+    for (int i = 0; i < 6; i++) if (ownerMac[i]) ownerConfigured = true;
+    if (ownerConfigured) {
+      // Passive sniffer sighting counts as a fresh stamp.
+      bool macSet = false; for (int i = 0; i < 6; i++) if (ownerMac[i]) macSet = true;
+#if FEATURE_WIFI_AUDIT
+      if (macSet && g_wifiAudit.sawClient(ownerMac, now, PRESENCE_WINDOW_MS))
+        g_ownerSeenMs = now;
+#endif
+      bool seenRecently = g_ownerSeenMs && (now - g_ownerSeenMs < PRESENCE_WINDOW_MS);
+      if (!g_ownerPresent && seenRecently) {
+        g_ownerPresent = true;
+        Serial.println("[PRESENCE] owner is home");
+        g_llm.reactToEvent("owner_home", Hun, Fat, Cle);
+      } else if (g_ownerPresent && g_ownerSeenMs && (now - g_ownerSeenMs > PRESENCE_GRACE_MS)) {
+        g_ownerPresent = false;
+        Serial.println("[PRESENCE] owner left");
+        g_llm.reactToEvent("owner_away", Hun, Fat, Cle);
+      }
+    }
+  }
+#endif
 
   // ── Button state machine tick (also updates g_iconsLastInteractMs) ─
   updateVBtn();
@@ -5684,31 +5676,35 @@ void loop()
   maybeBlePeerExchange(now);
 
 #if FEATURE_TELEGRAM
-  // ── Telegram bot tick (poll + menus every 3 s when WiFi is up) ───
+  // ── Telegram commands (polled on sablinaNetTask, delivered via queue) ─
   {
-    TgCommand tgCmd = g_tg.tick(now, Hun, Fat, Cle, Exp, g_petSick, g_petAlive);
+    // Drain every command the network task parsed since last loop. The
+    // switch may draw (triggerFloatingMessage) and must stay on the UI loop;
+    // its replies go out through queueSend so this never blocks on a socket.
+    TgCommand tgCmd;
+    while ((tgCmd = g_tg.nextCommand()) != TG_CMD_NONE) {
     switch (tgCmd) {
       // ── Pet actions ──────────────────────────────────────────────
       case TG_CMD_FEED:
         strlcpy(g_targetRoom, "KITCHEN",  sizeof(g_targetRoom));
         if (Hun <= 85) { Hun_mas += 15; g_llm.reactToEvent("eat",    Hun, Fat, Cle); }
-        g_tg.sendMessage(g_llm.lastResponse); break;
+        g_tg.queueSend(g_llm.lastResponse); break;
       case TG_CMD_CLEAN:
         strlcpy(g_targetRoom, "BATHROOM", sizeof(g_targetRoom));
         if (Cle <= 90) { Cle_mas += 10; g_llm.reactToEvent("clean",  Hun, Fat, Cle); }
-        g_tg.sendMessage(g_llm.lastResponse); break;
+        g_tg.queueSend(g_llm.lastResponse); break;
       case TG_CMD_SLEEP:
         strlcpy(g_targetRoom, "BEDROOM",  sizeof(g_targetRoom));
         if (Fat <= 90) { Fat_mas += 10; g_llm.reactToEvent("sleep",  Hun, Fat, Cle); }
-        g_tg.sendMessage(g_llm.lastResponse); break;
+        g_tg.queueSend(g_llm.lastResponse); break;
       case TG_CMD_PLAY:
         strlcpy(g_targetRoom, "PLAYROOM", sizeof(g_targetRoom));
         g_llm.reactToEvent("play",   Hun, Fat, Cle);
-        g_tg.sendMessage(g_llm.lastResponse); break;
+        g_tg.queueSend(g_llm.lastResponse); break;
       case TG_CMD_PET:
         strlcpy(g_targetRoom, "LIVING",   sizeof(g_targetRoom));
         g_llm.reactToEvent("petted", Hun, Fat, Cle);
-        g_tg.sendMessage(g_llm.lastResponse); break;
+        g_tg.queueSend(g_llm.lastResponse); break;
       case TG_CMD_HEAL:
         strlcpy(g_targetRoom, "BATHROOM", sizeof(g_targetRoom));
         if (Cle <= 85) { Cle_mas += 15; Hun_mas += 5; Fat_mas += 5; }
@@ -5716,11 +5712,11 @@ void loop()
         g_petSick = false;
         g_sickStartMs = 0;
         g_llm.reactToEvent("heal",   Hun, Fat, Cle);
-        g_tg.sendMessage(g_llm.lastResponse); break;
+        g_tg.queueSend(g_llm.lastResponse); break;
       case TG_CMD_WAKE:
         strlcpy(g_targetRoom, "BEDROOM",  sizeof(g_targetRoom));
         g_llm.reactToEvent("wake",   Hun, Fat, Cle);
-        g_tg.sendMessage(g_llm.lastResponse); break;
+        g_tg.queueSend(g_llm.lastResponse); break;
       // ── WiFi audit actions ───────────────────────────────────────
 #if FEATURE_WIFI_AUDIT
       case TG_CMD_WIFI_SCAN:
@@ -5755,8 +5751,52 @@ void loop()
         // AP was selected from the Telegram list,nothing to do here,
         // the next deauth/handshake command will use g_tg.pendingApIdx.
         break;
+#if FEATURE_LAN_RECON
+      case TG_CMD_LAN_RECON:
+        if (g_wifiEnabled && g_wifiAudit.mode == AUDIT_IDLE && !g_lanRecon.busy()) {
+          g_lanRecon.start();
+          triggerFloatingMessage("LAN recon started", now);
+        } else {
+          g_tg.queueSend(g_lanRecon.busy() ? "Already sniffing the network."
+                                           : "Can't right now (offline or auditing).");
+        }
+        break;
+#endif
+      case TG_CMD_SEC_STATUS: {
+        char st[512]; int p = 0;
+        p += snprintf(st + p, sizeof(st) - p, "Guard status:\n");
+#if FEATURE_WIFI_AUDIT
+        {
+          uint8_t who[6];
+          bool atk = g_wifiAudit.underAttack(now, who);
+          if (atk)
+            p += snprintf(st + p, sizeof(st) - p,
+                          "Under attack! last from %02X:%02X:%02X:%02X:%02X:%02X\n",
+                          who[0], who[1], who[2], who[3], who[4], who[5]);
+          else
+            p += snprintf(st + p, sizeof(st) - p, "No attack right now.\n");
+          p += snprintf(st + p, sizeof(st) - p, "Deauths seen: %lu\n",
+                        (unsigned long)g_wifiAudit.deauthsReceived);
+        }
+#endif
+#if FEATURE_PRESENCE
+        p += snprintf(st + p, sizeof(st) - p, "Owner: %s\n",
+                      g_ownerPresent ? "home" : "away");
+#endif
+#if FEATURE_LAN_RECON
+        if (g_lanRecon.busy())
+          p += snprintf(st + p, sizeof(st) - p, "LAN recon: running...\n");
+        else {
+          p += snprintf(st + p, sizeof(st) - p, "Last recon: %d host(s), %d weak\n",
+                        g_lanRecon.hostCount, g_lanRecon.vulnHostCount());
+        }
+#endif
+        g_tg.queueSend(st);
+        break;
+      }
 #endif
       default: break;
+    }
     }
   }
 #endif
@@ -5787,13 +5827,8 @@ void loop()
   processSoundNotifications(now);
   processVibrationNotifications(now);
 
-  // ── Platform Canvas heartbeat (every 60 s when credentials are set) ───────────
-  if (g_platformUrl[0] && g_platformKey[0]
-      && WiFi.status() == WL_CONNECTED
-      && (now - g_lastHeartbeatMs) > 60000UL) {
-    g_lastHeartbeatMs = now;
-    sendPlatformHeartbeat(now);
-  }
+  // Platform Canvas heartbeat (every 60 s) now runs on sablinaNetTask so its
+  // blocking HTTPS POST never stalls the UI loop.
 
   // ── WiFi passive background scan (every 90 s) ─────────────────────────────────────────
   // Async (non-blocking) scan. Coins awarded proportional to nets found.
@@ -6692,6 +6727,95 @@ const char* decideNextTargetRoomFromNeeds() {
   return "LIVING";
 }
 
+// ── Garden race (AUTONOMOUS): runs by itself when she plays. No buttons. ──
+// Her Sablina (top lane) runs on its own. If the other board is also racing nearby,
+// its position arrives over BLE and drives the rival lane (bottom); otherwise the
+// rival runs at its own pace. Both are shown; whoever reaches the line first wins.
+void raceAuto() {
+  const int16_t START  = 5;
+  const int16_t FINISH = 100;
+  const int16_t SPW = 23, SPH = 35;
+  const int16_t LANE_P = 28;   // her sprite top (128-space)
+  const int16_t LANE_R = 70;   // rival (other board / AI) sprite top
+  const int16_t OX = 0, OY = 12;
+
+  g_ble.setRaceMode(true);     // scan fast so a neighbour's position updates near-live
+
+  tft.resetViewport();
+  tft.fillScreen(TFT_BLACK);
+  pushImageScaled(OX, OY, 128, 104, roomgreen);
+  drawRectScaled(FINISH + SPW, 16, 2, 96, TFT_WHITE);  // finish line
+  tft.setTextColor(TFT_YELLOW, TFT_BLACK);
+  tft.drawString("RACE!", 48, 2, 2);
+
+  int16_t px = START, rx = START, ppx = START, prx = START, rivalTarget = START;
+  uint8_t frame = 0;
+  pushImageScaledTransp(px, LANE_P, SPW, SPH, gamewalk[0], 0xF81F);
+  pushImageScaledTransp(rx, LANE_R, SPW, SPH, gamewalk[0], 0xF81F);
+
+  unsigned long startMs = millis(), lastMine = 0, lastRivalAi = 0, lastSend = 0, lastGlide = 0;
+  bool usePeer = false;
+  int winner = 0;
+  BLEPeerMessage msg;
+
+  while (winner == 0) {
+    unsigned long now = millis();
+    g_ble.tick();                                   // keep BLE scanning alive
+    if (now - startMs > 15000UL) { winner = (px >= rx) ? 1 : 2; break; }  // safety cap
+
+    if (now - lastMine > 150) {                     // her Sablina auto-runs
+      lastMine = now;
+      if ((esp_random() & 7) != 0) {                // ~87% step
+        ppx = px; px += 2 + (int16_t)(esp_random() % 2); frame = (frame + 1) & 3;
+        pushImageRegion(roomgreen, 128, OX, OY, ppx, LANE_P - OY, SPW, SPH);
+        pushImageScaledTransp(px, LANE_P, SPW, SPH, gamewalk[frame], 0xF81F);
+        if (px >= FINISH) { winner = 1; }
+      }
+    }
+
+    if (now - lastSend > 150) {                     // broadcast her position
+      lastSend = now;
+      char b[8]; snprintf(b, sizeof(b), "R%d", (int)px);
+      g_ble.queuePeerMessage(b);
+    }
+
+    if (g_ble.takeIncomingPeerMessage(&msg)) {      // neighbour position in
+      if (msg.valid && (msg.text[0] == 'R' || msg.text[0] == 'r')) {
+        int v = atoi(msg.text + 1);
+        if (v >= START && v <= FINISH + SPW) { rivalTarget = (int16_t)v; usePeer = true; }
+        if (v >= FINISH && winner == 0) winner = 2;
+      }
+    }
+    if (!usePeer && now - lastRivalAi > 160) {      // no neighbour: rival runs on its own
+      lastRivalAi = now;
+      if ((esp_random() & 7) != 0) rivalTarget += 2 + (int16_t)(esp_random() % 2);
+      if (rivalTarget > FINISH + SPW) rivalTarget = FINISH + SPW;
+    }
+
+    if (now - lastGlide > 28 && rx != rivalTarget) { // glide rival (smooth)
+      lastGlide = now;
+      prx = rx;
+      int16_t d = rivalTarget - rx;
+      rx += (d > 0) ? (d > 3 ? 3 : 1) : 0;
+      if (rx >= FINISH && winner == 0) winner = 2;
+      if (rx != prx) {
+        pushImageRegion(roomgreen, 128, OX, OY, prx, LANE_R - OY, SPW, SPH);
+        pushImageScaledTransp(rx, LANE_R, SPW, SPH, gamewalk[(frame + 2) & 3], 0xF81F);
+      }
+    }
+    delay(5);
+  }
+
+  { char b[8]; snprintf(b, sizeof(b), "R%d", (int)(px >= FINISH ? FINISH : px)); g_ble.queuePeerMessage(b); }
+  g_ble.setRaceMode(false);
+
+  tft.resetViewport();
+  tft.fillScreen(TFT_BLACK);
+  tft.setTextColor(winner == 1 ? TFT_GREEN : TFT_RED, TFT_BLACK);
+  tft.drawString(winner == 1 ? "SHE WON!" : "SHE LOST", 14, 48, 4);
+  delay(1500);
+}
+
 void drawAutoRoom(const unsigned short* roomImage, int cursorX, int cursorY) {
   tft.fillScreen(TFT_BLACK);
   pushImageScaled(0, 12, 128, 104, roomImage);
@@ -6709,10 +6833,11 @@ void showSleepStill(unsigned long holdMs) {
 }
 
 void playGardenWalkSequence() {
+  tft.fillScreen(TFT_BLACK);
+  pushImageScaled(0, 12, 128, 104, roomblack);   // draw room ONCE
   for (int i = 0; i < 4; ++i) {
-    tft.fillScreen(TFT_BLACK);
-    pushImageScaled(0, 12, 128, 104, roomblack);
-    pushImageScaled(52, 69, 23, 35, gamewalk[i]);
+    pushImageScaled(0, 12, 128, 104, roomblack);           // repaint room (no black flash) to clear prev sprite
+    pushImageScaledTransp(52, 69, 23, 35, gamewalk[i], 0xF81F);  // transparent sprite, no box
     delay(140);
   }
 }
@@ -6808,8 +6933,8 @@ void autoPerformPlayroomAction() {
     frame1++;
     delay(180);
   }
-  // Launch the mini-game
-  runMiniGame(millis());
+  // She plays by herself: autonomous garden race (vs the other board if nearby)
+  raceAuto();
   s_traitNavFlag = true;   // signal activity for trait tick
 }
 

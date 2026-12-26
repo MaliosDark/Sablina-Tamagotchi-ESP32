@@ -59,8 +59,8 @@
 #endif
 
 // ── Timing & limits ───────────────────────────────────────────────
-#define TG_POLL_INTERVAL_MS    3000UL    // poll Telegram every 3 s
-#define TG_HTTP_TIMEOUT_MS    10000UL    // socket timeout
+#define TG_POLL_INTERVAL_MS    10000UL   // poll Telegram every 10 s (runs on net task, off the UI loop)
+#define TG_HTTP_TIMEOUT_MS     2000UL    // socket timeout (low so a bad network never freezes the UI loop)
 #define TG_MAX_RESPONSE_LEN     512      // max chars sent to Telegram
 #define TG_MAX_MSG_LEN          512      // max incoming message length (DoS guard)
 #define TG_ALERT_COOLDOWN_MS  300000UL   // 5 min between push alerts
@@ -81,6 +81,9 @@ enum TgCommand : uint8_t {
   TG_CMD_WIFI_PMKID,  TG_CMD_WIFI_STOP,
   // ── AP selection (payload: _pendingApIndex) ───────────────────────
   TG_CMD_WIFI_SELECT_AP,
+  // ── Harness: owner commands ───────────────────────────────────────
+  TG_CMD_LAN_RECON,    // run an internal LAN sweep now
+  TG_CMD_SEC_STATUS,   // report defense + presence + last recon
 };
 
 // ── Bot context menu state ────────────────────────────────────────
@@ -118,13 +121,26 @@ public:
     _checkAlerts(nowMs, hun, fat, cle);
     _checkLifecycleAlerts(nowMs, petSick, petAlive);
 
-    if (nowMs - _lastPollMs < TG_POLL_INTERVAL_MS) return TG_CMD_NONE;
+    // Back off when the network has no route to Telegram: each slow/failed
+    // poll stretches the gap (3s, 6s, 12s, 24s, up to 48s). First fast poll
+    // resets it, so a healthy network keeps polling every 3s.
+    unsigned long pollGap = TG_POLL_INTERVAL_MS;
+    if (_consecFails) {
+      uint8_t sh = _consecFails > 4 ? 4 : _consecFails;
+      pollGap = TG_POLL_INTERVAL_MS << sh;
+      if (pollGap > 48000UL) pollGap = 48000UL;
+    }
+    if (nowMs - _lastPollMs < pollGap) return TG_CMD_NONE;
     _lastPollMs = nowMs;
 
     char    userMsg[256]    = {0};
     int64_t callbackMsgId   = 0;
     char    callbackData[64]= {0};
-    if (!_pollTelegram(userMsg, sizeof(userMsg), callbackData, sizeof(callbackData), &callbackMsgId))
+    unsigned long _pollStart = millis();
+    bool _pollOk = _pollTelegram(userMsg, sizeof(userMsg), callbackData, sizeof(callbackData), &callbackMsgId);
+    if (millis() - _pollStart > 1500UL) { if (_consecFails < 8) _consecFails++; }  // slow = unreachable
+    else { _consecFails = 0; }
+    if (!_pollOk)
       return TG_CMD_NONE;
 
     // ── Inline keyboard callback query (button press) ────────────────
@@ -154,6 +170,15 @@ public:
     if (strcmp(userMsg, "/pet") == 0 || strcmp(userMsg, "/care") == 0) {
       _sendPetMenu(); return TG_CMD_NONE;
     }
+    // ── /recon → run an internal LAN sweep now ────────────────────────
+    if (strcmp(userMsg, "/recon") == 0) {
+      _sendMessage("\xF0\x9F\x90\xBE Sniffing the network, hold on...");
+      return TG_CMD_LAN_RECON;
+    }
+    // ── /sec (or /guard) → security status ────────────────────────────
+    if (strcmp(userMsg, "/sec") == 0 || strcmp(userMsg, "/guard") == 0) {
+      return TG_CMD_SEC_STATUS;   // .ino composes and sends the report
+    }
 
     // ── Free-text chat → LLM reply ───────────────────────────────────
     _menuCtx = CTX_NONE;
@@ -164,7 +189,43 @@ public:
   }
 
   // ── Proactive send (called from .ino after applying a command) ────
+  // Blocking: only safe from the network task. The UI loop must use
+  // queueSend() instead so it never waits on the socket.
   void sendMessage(const char* text) { _sendMessage(text); }
+
+  // ── Network-task plumbing (26 dic) ───────────────────────────────
+  // All blocking Telegram I/O runs on a background task on Core 0. The UI
+  // loop only pushes/pops through these lock-free FreeRTOS queues, so the
+  // menu and face never stall on a socket.
+  struct TgOutMsg { char text[256]; };
+  void beginNet() {
+    if (!_cmdQ) _cmdQ = xQueueCreate(8, sizeof(int));
+    if (!_outQ) _outQ = xQueueCreate(6, sizeof(TgOutMsg));
+  }
+  // Net task: poll Telegram, forward any resulting command to the UI loop.
+  void netPoll(unsigned long nowMs, int hun, int fat, int cle, int exp,
+               bool sick, bool alive) {
+    TgCommand c = tick(nowMs, hun, fat, cle, exp, sick, alive);
+    if (c != TG_CMD_NONE && _cmdQ) { int ci = (int)c; xQueueSend(_cmdQ, &ci, 0); }
+  }
+  // UI loop: pull the next pending command (TG_CMD_NONE if none).
+  TgCommand nextCommand() {
+    int ci;
+    if (_cmdQ && xQueueReceive(_cmdQ, &ci, 0) == pdTRUE) return (TgCommand)ci;
+    return TG_CMD_NONE;
+  }
+  // UI loop (or anywhere): queue a message to send without blocking.
+  void queueSend(const char* s) {
+    if (!_outQ || !s) return;
+    TgOutMsg m; strlcpy(m.text, s, sizeof(m.text));
+    xQueueSend(_outQ, &m, 0);
+  }
+  // Net task: flush queued outbound messages (blocking socket I/O).
+  void drainSend() {
+    if (!_outQ) return;
+    TgOutMsg m;
+    while (xQueueReceive(_outQ, &m, 0) == pdTRUE) _sendMessage(m.text);
+  }
 
   // ── Flush new WiFi captures to the owner as hashcat hc22000 ───────
   // Called from loop() once the STA is back online after an attack burst.
@@ -217,6 +278,9 @@ private:
   char    _model[96]        = TG_OPENWEBUI_MODEL_DEFAULT;
 
   unsigned long _lastPollMs      = 0;
+  uint8_t       _consecFails     = 0;   // slow/failed polls in a row -> back off
+  QueueHandle_t _cmdQ            = nullptr;  // net task -> UI loop (commands)
+  QueueHandle_t _outQ            = nullptr;  // UI loop -> net task (sends)
   unsigned long _lastAlertMs     = 0;
   unsigned long _lastSickAlertMs = 0;   // cooldown for sick notifications
   unsigned long _lastAdvisorMs   = 0;
@@ -429,6 +493,8 @@ private:
       "/menu  ,open control panel\n"
       "/pet   ,care menu\n"
       "/wifi  ,WiFi audit menu\n"
+      "/recon ,sweep the network now\n"
+      "/sec   ,guard + presence status\n"
       "/stats ,show vitals\n"
       "/help  ,this message\n\n"
       "Or just send any text to chat!"
@@ -612,7 +678,7 @@ private:
     WiFiClientSecure client;
     client.setInsecure();   // TLS encrypted; Telegram uses DigiCert, not GoDaddy
     client.setTimeout((uint32_t)(TG_HTTP_TIMEOUT_MS / 1000));
-    if (!client.connect("api.telegram.org", 443)) return false;
+    if (!client.connect("api.telegram.org", 443, (int32_t)TG_HTTP_TIMEOUT_MS)) return false;
     return _sendHttp(client, "api.telegram.org", path, method, extraHeader, body, outBuf, outLen);
   }
 
@@ -631,7 +697,7 @@ private:
     client.setInsecure();
 #endif
     client.setTimeout((uint32_t)(TG_HTTP_TIMEOUT_MS / 1000));
-    if (!client.connect(host, port)) return false;
+    if (!client.connect(host, port, (int32_t)TG_HTTP_TIMEOUT_MS)) return false;
     return _sendHttp(client, host, path, "POST", extraHeader, body, outBuf, outLen);
   }
 

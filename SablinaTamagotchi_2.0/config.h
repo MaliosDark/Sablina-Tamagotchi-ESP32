@@ -81,9 +81,13 @@ const int BRIGHT_LEVELS[] = {120, 260, 420, 620, 820, 1023};
 // Keep PWM enabled; this board was verified on GPIO46 with PWM MAX.
 #define BL_FORCE_ALWAYS_ON 0
 
-// ── WiFi (stored in NVS; these are just compile-time defaults) ─────
+// ── WiFi (stored in NVS; set yours in secrets.h, not here) ─────────
+#ifndef WIFI_SSID_DEFAULT
 #define WIFI_SSID_DEFAULT  ""
+#endif
+#ifndef WIFI_PASS_DEFAULT
 #define WIFI_PASS_DEFAULT  ""
+#endif
 #define WIFI_CONNECT_TIMEOUT_MS  10000
 
 // ── LLM / AI personality ──────────────────────────────────────────
@@ -112,13 +116,14 @@ const int BRIGHT_LEVELS[] = {120, 260, 420, 620, 820, 1023};
 #define BLE_PERSONALITY_UUID     "beb54841-36e1-4688-b7f5-ea07361b26a8"  // RW     → personality traits JSON
 #define BLE_LLM_RESPONSE_UUID    "beb54842-36e1-4688-b7f5-ea07361b26a8"  // notify → last LLM response text
 
-// BLE notify interval
-#define BLE_NOTIFY_INTERVAL_MS   2000UL
-#define BLE_PEER_SCAN_INTERVAL_MS 3000UL   // scan more often
-#define BLE_PEER_SCAN_DURATION_S  2        // 2-second window (was 1)
-#define BLE_PEER_TIMEOUT_MS      12000UL   // 4 scan cycles to lose peer
-#define BLE_PEER_CHAT_INTERVAL_MS 12000UL
-#define BLE_PEER_MESSAGE_TTL_MS   9000UL   // longer than 3 scan cycles
+// BLE notify interval — "minimum" profile (26 dic): low radio activity so BLE
+// barely touches WiFi/CPU. Scans seldom and briefly; chats rarely.
+#define BLE_NOTIFY_INTERVAL_MS   5000UL
+#define BLE_PEER_SCAN_INTERVAL_MS 15000UL  // scan every 15 s (minimal)
+#define BLE_PEER_SCAN_DURATION_S  2        // 2-second scan window
+#define BLE_PEER_TIMEOUT_MS      45000UL   // 3 scan cycles to lose peer
+#define BLE_PEER_CHAT_INTERVAL_MS 30000UL
+#define BLE_PEER_MESSAGE_TTL_MS   30000UL  // longer than 1 scan cycle
 #define BLE_PEER_MESSAGE_MAX_TEXT 15
 #define MAX_SOCIAL_PEERS          6
 
@@ -163,8 +168,8 @@ const int BRIGHT_LEVELS[] = {120, 260, 420, 620, 820, 1023};
 #define NVS_LT_NETS        "lt_nets"     // uint32 maximum networks found in one scan
 
 // ── Compile-time feature flags ────────────────────────────────────
-#define FEATURE_BLE          0   // IDF port pendiente (no compila aun)
-#define FEATURE_BLE_PEERS    0   // IDF port pendiente
+#define FEATURE_BLE          1   // ON al minimo 26 dic (el freno de la cara era el seek de SPIFFS, no el BLE)
+#define FEATURE_BLE_PEERS    1   // conversacion y presencia entre placas
 #define FEATURE_WIFI_LLM     1   // enable WiFi + LLM calls
 #define FEATURE_IMU          1   // enable QMI8658 shake detection
 #define FEATURE_RGB          1   // enable RGB mood LED
@@ -224,6 +229,17 @@ const int BRIGHT_LEVELS[] = {120, 260, 420, 620, 820, 1023};
 
 // ── WiFi Security Audit ───────────────────────────────────────────
 #define FEATURE_WIFI_AUDIT   1   // re-enabled: registerInstance()/loop tick() needed for the sniffer
+#define FEATURE_LAN_RECON    1   // on-device LAN recon + safe vuln confirmation (owner network only)
+#define LAN_RECON_PERIOD_MS  900000UL   // auto sweep every 15 min when idle + online
+
+// ── Owner presence sense ──────────────────────────────────────────
+#define FEATURE_PRESENCE     1   // sense whether the owner's device is around
+// Owner's phone MAC (seen passively while the sniffer runs). All-zero = unset.
+#define OWNER_MAC            { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 }
+// Owner's device last IP octet on the /24 (found alive during LAN recon). 0 = unset.
+#define OWNER_IP_OCTET       0
+#define PRESENCE_WINDOW_MS   180000UL   // seen within 3 min = present
+#define PRESENCE_GRACE_MS    420000UL   // not seen for 7 min = declared away
 // Channel hop interval (ms) during scanning
 #define WIFI_AUDIT_HOP_MS   200
 // Number of deauth frames per burst

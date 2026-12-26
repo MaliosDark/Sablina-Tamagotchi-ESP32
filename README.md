@@ -70,7 +70,7 @@ Two Sablina devices running side by side, BLE peer detection active, speech bubb
 
 ## 🎞️ V2 Animations
 
-These GIFs are generated from the current project-owned face assets in `SablinaTamagotchi_2.0/data/faces` (not external borrowed media).
+These GIFs are generated from the project's face assets in `SablinaTamagotchi_2.0/data/faces`.
 
 <table align="center">
     <tr>
@@ -275,18 +275,18 @@ hashcat -m 22000 capture.hc22000 wordlist.txt -r rules/best64.rule
 
 ## 🤖 ReAct Hybrid Agent
 
-The ESP-IDF branch (`SablinaTamagotchi_2.0_idf/`) runs a full **Observe → Think → Decide → Act** agent loop entirely on the ESP32-S3, with no cloud dependency. The on-device **Sablina 3M** LLM (her own model, trained on her own corpus, see [Model](#model-sablina-3m)) generates short personality-flavored thoughts; the actual tool choice is made by a deterministic priority selector, which keeps decisions reliable within the small model's limited reasoning capacity.
+The ESP-IDF branch (`SablinaTamagotchi_2.0_idf/`) runs a full **Observe → Think → Decide → Act** agent loop entirely on the ESP32-S3, with no cloud dependency. The on-device **Sablina 3M** LLM (a small model trained on her own corpus, see [Model](#model-sablina-3m)) generates short personality-flavored thoughts; the actual tool choice is made by a deterministic priority selector, which keeps decisions reliable within the small model's limited reasoning capacity.
 
 ### Agent Loop
 
 ```mermaid
 flowchart TD
-    OBS(["🔍 OBSERVE\nRead needs · WiFi · BLE · coins · uptime"])
-    DEC(["🧭 DECIDE\nDeterministic priority selector"])
-    THK(["🧠 THINK\nStories260K LLM · 32 tokens"])
-    ACT(["⚡ ACT\nExecute selected tool"])
-    APPLY(["📊 APPLY\nUpdate stats · show popup · BLE broadcast"])
-    WAIT(["⏱ WAIT\n4 s urgent  ·  12 s normal"])
+    OBS(["🔍 OBSERVE<br/>Read needs · WiFi · BLE · coins · uptime"])
+    DEC(["🧭 DECIDE<br/>Deterministic priority selector"])
+    THK(["🧠 THINK<br/>Sablina 3M LLM · 32 tokens"])
+    ACT(["⚡ ACT<br/>Execute selected tool"])
+    APPLY(["📊 APPLY<br/>Update stats · show popup · BLE broadcast"])
+    WAIT(["⏱ WAIT<br/>4 s urgent  ·  12 s normal"])
 
     OBS --> DEC
     DEC --> THK
@@ -386,7 +386,7 @@ flowchart TD
 
 ### LLM Prompt Steering
 
-The thought hint for each tool steers the Stories260K narrative:
+The thought hint for each tool steers the Sablina 3M narrative:
 
 | Tool | LLM Flavor Hint | Example Output |
 |:-----|:----------------|:---------------|
@@ -458,12 +458,12 @@ Every Tamagotchi remembers the peers it has met. Relationships evolve over repea
 
 ```mermaid
 flowchart LR
-    NEW(["🔘 NEW\naffinity 0–24"])
-    FRIEND(["🔵 FRIEND\naffinity 25–49"])
-    ALLY(["🟣 ALLY\naffinity 50–74"])
-    BESTIE(["🌟 BESTIE\naffinity ≥ 75\n& encounters ≥ 6"])
+    NEW(["🔘 NEW<br/>affinity 0–24"])
+    FRIEND(["🔵 FRIEND<br/>affinity 25–49"])
+    ALLY(["🟣 ALLY<br/>affinity 50–74"])
+    BESTIE(["🌟 BESTIE<br/>affinity ≥ 75<br/>& encounters ≥ 6"])
 
-    NEW -->|"+2 encounter\n+1 chat\n+3 gift sent\n+4 gift rcvd"| FRIEND
+    NEW -->|"+2 encounter<br/>+1 chat<br/>+3 gift sent<br/>+4 gift rcvd"| FRIEND
     FRIEND --> ALLY
     ALLY --> BESTIE
 
@@ -479,10 +479,10 @@ flowchart LR
 flowchart LR
     BOND{"Bond Stage"}
 
-    BOND -->|"FRIEND ≥25\nhunger low"| SNACK(["🍱 snack gift\n+10 HUN"])
-    BOND -->|"FRIEND ≥25\nrest low"| REST(["💤 rest gift\n+10 REST"])
-    BOND -->|"FRIEND ≥25\nhygiene low"| CLEANW(["🚿 clean gift\n+10 CLE"])
-    BOND -->|"ALLY ≥50\ncoins low"| COIN(["🪙 coin gift\n+8 EXP"])
+    BOND -->|"FRIEND ≥25<br/>hunger low"| SNACK(["🍱 snack gift<br/>+10 HUN"])
+    BOND -->|"FRIEND ≥25<br/>rest low"| REST(["💤 rest gift<br/>+10 REST"])
+    BOND -->|"FRIEND ≥25<br/>hygiene low"| CLEANW(["🚿 clean gift<br/>+10 CLE"])
+    BOND -->|"ALLY ≥50<br/>coins low"| COIN(["🪙 coin gift<br/>+8 EXP"])
 
     style BOND fill:#2a1a2a,stroke:#9966bb,color:#eeccff
     style SNACK fill:#3a1a00,stroke:#ff9944,color:#ffe0cc
@@ -517,7 +517,7 @@ sequenceDiagram
         A-->>A: chat registered · affinity += 1
     end
 
-    Note over A,B: Bond label shown on sidebar\nNEW / FRIEND / ALLY / BESTIE
+    Note over A,B: Bond label shown on sidebar<br/>NEW / FRIEND / ALLY / BESTIE
 ```
 
 ### NVS Persistence (Arduino)
@@ -714,7 +714,7 @@ OpenAI / Groq / …)"]
 
 ```mermaid
 graph TB
-    subgraph ESP32-S3["🔧 ESP32-S3 Hardware"]
+    subgraph ESP32S3["🔧 ESP32-S3 Hardware"]
         MCU["Dual-Core 240MHz<br/>8MB PSRAM · 16MB Flash"]
         LCD["1.47'' IPS LCD<br/>172×320 ST7789"]
         IMU["QMI8658 IMU<br/>Accelerometer + Gyro"]
@@ -757,7 +757,7 @@ graph TB
     IMU --> Engine
     TIME --> Engine
 
-    style ESP32-S3 fill:#1a1a2e,stroke:#e94560,color:#fff
+    style ESP32S3 fill:#1a1a2e,stroke:#e94560,color:#fff
     style Engine fill:#0f3460,stroke:#16213e,color:#fff
     style IO fill:#533483,stroke:#2b2d42,color:#fff
 ```
@@ -892,7 +892,7 @@ sequenceDiagram
 ### 🤖 ReAct Hybrid Agent (ESP-IDF)
 - **Full on-device agent loop**, Observe → Think (LLM) → Decide (deterministic) → Act → repeat every 4–12 s
 - **9 callable tools**, `feed_pet`, `sleep_pet`, `clean_pet`, `play_game`, `hunt_wifi`, `deauth_target`, `beacon_spam`, `check_stats`, `peer_interact`
-- **LLM flavor text**, Stories260K (260K parameters) generates a personality-colored thought per cycle (~32 tokens)
+- **LLM flavor text**, Sablina 3M (3M parameters) generates a personality-colored thought per cycle (~32 tokens)
 - **Deterministic selector**, Tool choice is priority-based: critical needs → BLE peer → WiFi Food → moderate needs → play/stats
 - **Urgent fast-loop**, Cycle period drops from 12 s to 4 s when any need is critical (< 30)
 - **BLE broadcast per cycle**, Compact state string (`tool|HxRxCx$coins`) sent to nearby peers after each action
@@ -1319,13 +1319,13 @@ This project is a fork of the original Mikuru Tamagotchi by **[MikuruM](https://
 
 ### Model: Sablina 3M
 
-Sablina's brain is **her own model**, not a borrowed one. Trained from scratch on her own corpus.
+Sablina runs a small model trained on her own corpus.
 
-- **Weights on Hugging Face**: [MaliosDark/sablina-3M](https://huggingface.co/MaliosDark/sablina-3M): `sablina3M.bin` + tokenizer
+- **Weights on Hugging Face**: [MaliosDark/Sablina](https://huggingface.co/MaliosDark/Sablina): `sablina3M.bin` + tokenizer
 - **Architecture**: dim 256, 3 layers, 8 heads, seq 256, vocab 2048 → **3,081,984 params**; exported int8 ("ak42" v2), ~3.1 MB on flash
 - **Tokenizer**: her own BPE (SentencePiece), 2048 tokens, trained on the same corpus
 - **Training corpus**: `sablina_corpus.txt`, her tamagotchi moods/phrases/greetings plus terminal/CLI Q&A and WiFi-audit tool knowledge (offensive and defensive)
-- **Inference engine**: a C runtime port of [llama2.c](https://github.com/karpathy/llama2.c) (via [DaveBben/esp32-llm](https://github.com/DaveBben/esp32-llm)). This is the *code that runs the model*; the model itself is 100% Sablina's
+- **Inference engine**: a C runtime port of [llama2.c](https://github.com/karpathy/llama2.c) (via [DaveBben/esp32-llm](https://github.com/DaveBben/esp32-llm)). This is the *code that runs the model*; the weights are Sablina's own
 
 ### Inspiration
 
